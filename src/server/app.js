@@ -132,6 +132,7 @@ async function start() {
   }
 
   applyEnvironment();
+  require('./fila-backup').start();
 
   // Clear leftover ZIP extract temps off the critical path.
   setImmediate(() => {

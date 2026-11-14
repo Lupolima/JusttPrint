@@ -108,6 +108,10 @@ const ACTIONS = {
   'makerworld-prepare-folder': ['object'],
   'makerworld-add-files': ['object'],
   'fila-rodar-agora': [],
+  'fila-estado': [],
+  'fila-parar': [],
+  'fila-salvar-config': ['object'],
+  'fila-salvar-listas': ['object'],
 
   // Scanning and library folders
   'load-directory': [],
@@ -451,6 +455,7 @@ const VIEWER_ACTIONS = new Set([
   'getTotalModelCount',
   'get-folder-tree',
   'get-all-model-references',
+  'fila-estado',
   'load-directory',
   'extract-model-from-zip',
   'delete-temp-file',
