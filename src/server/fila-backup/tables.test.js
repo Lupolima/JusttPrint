@@ -194,6 +194,14 @@ test('state: none at first, writeState merges into one row', () => {
   assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM jp_fila_estado').get().n, 1);
 });
 
+test('the first state written without quando gets the current time in seconds, like estado.json', () => {
+  const db = newDb();
+  const before = Math.floor(Date.now() / 1000);
+  tables.writeState(db, { painel: { situacao: 'conferindo' } });
+  const quando = /** @type {any} */ (tables.readState(db)).quando;
+  assert.ok(quando >= before && quando <= Math.floor(Date.now() / 1000) + 1, `seconds, got ${quando}`);
+});
+
 test('a new situation clears the old motivo and mensagem; without one they stay', () => {
   const db = newDb();
   tables.writeState(db, { situacao: 'parada', motivo: 'janela', mensagem: 'fora do horário', quando: 1 });

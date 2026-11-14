@@ -1,0 +1,1045 @@
+#!/usr/bin/env node
+'use strict';
+
+// Tests for one round of the backup queue (round.js), with fake actions and a virtual clock: no
+// network and no real waiting. The clock only moves when the round waits for it (sleep), so 90 s
+// between models takes no time here.
+
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Database = require('better-sqlite3');
+const tables = require('./tables');
+const { runRound } = require('./round');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fila-round-'));
+let counter = 0;
+const newDb = () => new Database(path.join(dir, `r${++counter}.db`));
+
+/** @type {{ name: string, fn: () => Promise<void> | void }[]} */
+const tests = [];
+/** @param {string} name @param {() => Promise<void> | void} fn */
+const test = (name, fn) => tests.push({ name, fn });
+
+const T0 = Date.parse('2026-11-14T00:30:00Z');
+const S0 = T0 / 1000;
+/** @param {number} n */
+const M = (n) => `https://makerworld.com/en/models/${900000 + n}`;
+/** @param {number} n */
+const PT = (n) => `https://makerworld.com/pt/models/${900000 + n}`;
+/** @param {number} n */
+const COL = (n) => `https://makerworld.com/en/collections/${910000 + n}`;
+const LIMIT_WARNING = 'Not downloaded: You have reached the daily download limit. The online model stays.';
+const LOGIN_WARNING = 'Not downloaded: sign in to MakerWorld to download. The online model stays.';
+const ROBOT_TEXT = 'MakerWorld wants to check that you are not a robot, which only a browser can do. Try again in 30 min';
+const ROBOT_WARNING = `Not downloaded: ${ROBOT_TEXT}. The online model stays.`;
+const NO_PROFILE_WARNING =
+  'Not downloaded: This model has no print profile to download. MakerWorld only lets a browser download its separate files: open it on MakerWorld. The online model stays.';
+const ACCOUNTS = [
+  { account: 'a@exemplo.invalid', name: 'Conta A', active: true },
+  { account: 'b@exemplo.invalid', name: 'Conta B', active: false },
+  { account: 'c@exemplo.invalid', name: 'Conta C', active: false },
+  { account: 'd@exemplo.invalid', name: 'Conta D', active: false }
+];
+
+/**
+ * A clock whose time only moves when everything else is waiting: each turn lets every pending
+ * promise settle, then jumps to the earliest timer. A sleep given an AbortSignal is dropped on abort.
+ * @param {number} start
+ */
+function fakeClock(start) {
+  let now = start;
+  let seq = 0;
+  /** @type {{ at: number, seq: number, resolve: () => void }[]} */
+  const timers = [];
+  return {
+    now: () => now,
+    /** @param {number} ms @param {AbortSignal} [signal] @returns {Promise<void>} */
+    sleep(ms, signal) {
+      return new Promise((resolve) => {
+        if (signal && signal.aborted) return;
+        const timer = { at: now + ms, seq: seq++, resolve: () => resolve() };
+        timers.push(timer);
+        if (signal)
+          signal.addEventListener(
+            'abort',
+            () => {
+              const index = timers.indexOf(timer);
+              if (index >= 0) timers.splice(index, 1);
+            },
+            { once: true }
+          );
+      });
+    },
+    pending: () => timers.length,
+    /** @template T @param {Promise<T>} promise @returns {Promise<T>} */
+    async drive(promise) {
+      let settled = false;
+      promise.then(
+        () => (settled = true),
+        () => (settled = true)
+      );
+      for (;;) {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (settled) return promise;
+        if (!timers.length) throw new Error('the round is stuck: it waits for something that never comes and no timer is set');
+        timers.sort((a, b) => a.at - b.at || a.seq - b.seq);
+        const timer = /** @type {{ at: number, resolve: () => void }} */ (timers.shift());
+        now = timer.at;
+        timer.resolve();
+      }
+    }
+  };
+}
+
+/**
+ * A fake library behind fake actions.
+ * opts: colecoes (queue list), ignorar, soStl, use ({ account: seconds }), fuso, accounts,
+ * library ({ link: filePath }, `url::` = link only), remote ({ collection url: { title, links } | Error }),
+ * libCollections ([{ id, name, smart, models: [{ filePath, source }] }]), details ({ link: [downloaded, profiles] }),
+ * imports / completes ({ link: [answer, …] } in order; 'hang' never answers; an Error is thrown),
+ * during (called inside importLink).
+ * @param {any} [opts]
+ */
+function setup(opts = {}) {
+  const db = newDb();
+  tables.saveLists(db, { colecoes: opts.colecoes || [], ignorar: (opts.ignorar || []).map((/** @type {string} */ link) => ({ link, comentario: '' })) });
+  for (const link of opts.soStl || []) tables.addSoStl(db, link, 1);
+  for (const [conta, segundos] of Object.entries(opts.use || {})) tables.noteAccountUse(db, conta, Number(segundos));
+  if (opts.fuso) tables.saveConfig(db, { fuso: opts.fuso });
+  const clock = fakeClock(opts.start ?? T0);
+  /** @type {Map<string, string>} */
+  const library = new Map(Object.entries(opts.library || {}));
+  /** @type {{ account: string, name: string, active: boolean }[]} */
+  const accounts = (opts.accounts || []).map((/** @type {any} */ a) => ({ ...a }));
+  /** @type {{ name: string, arg: any, at: number, conta: string | null }[]} */
+  const calls = [];
+  /** @type {string[]} */
+  const lines = [];
+  /** @type {any[]} */
+  const files = [];
+  /** @type {((value: any) => void)[]} */
+  const hangs = [];
+  const active = () => (accounts.find((a) => a.active) || { account: null }).account;
+  /** @param {string} name @param {any} arg */
+  const record = (name, arg) => calls.push({ name, arg, at: clock.now(), conta: active() });
+  /** @param {any} map @param {string} link */
+  const next = (map, link) => (map && map[link] && map[link].length ? map[link].shift() : undefined);
+  /** @param {string} link */
+  const number = (link) => link.slice(link.lastIndexOf('/') + 1);
+  const actions = {
+    accounts: () => accounts.map((a) => ({ ...a })),
+    /** @param {string} account */
+    activate: (account) => {
+      record('activate', account);
+      for (const a of accounts) a.active = a.account === account;
+    },
+    libraryCollections: () => (opts.libCollections || []).map((/** @type {any} */ { models, ...c }) => c),
+    /** @param {number} id */
+    collectionModels: (id) => opts.libCollections.find((/** @type {any} */ c) => c.id === id).models,
+    /** @param {string} url */
+    listLinks: async (url) => {
+      record('listLinks', url);
+      const answer = opts.remote[url];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+    /** @param {string} text */
+    checkLinks: (text) => {
+      record('checkLinks', text);
+      return {
+        links: text
+          .split('\n')
+          .filter(Boolean)
+          .map((url) => ({ url, existing: library.has(url) ? { filePath: library.get(url) } : null }))
+      };
+    },
+    /** @param {string} url */
+    importLink: async (url) => {
+      record('importLink', url);
+      const answer = next(opts.imports, url);
+      if (opts.during) opts.during(url);
+      if (answer === 'hang') return new Promise((resolve) => hangs.push(resolve));
+      if (answer instanceof Error) throw answer;
+      const result = answer || { status: 'downloaded', saved: [`${number(url)}.3mf`], name: `Modelo ${number(url)}` };
+      if (result.status === 'downloaded') library.set(url, `/biblioteca/${number(url)}/${number(url)}.3mf`);
+      return result;
+    },
+    /** @param {string} url */
+    siteDetails: async (url) => {
+      record('siteDetails', url);
+      const [downloaded, profiles] = opts.details[url];
+      return { details: { profiles: Array(profiles).fill({}) }, downloads: Array(downloaded).fill({}) };
+    },
+    /** @param {string} url */
+    downloadProfiles: async (url) => {
+      record('downloadProfiles', url);
+      const answer = next(opts.completes, url);
+      if (opts.during) opts.during(url);
+      if (answer === 'hang') return new Promise((resolve) => hangs.push(resolve));
+      return answer || { result: { saved: ['perfil.3mf'], warning: null }, error: '' };
+    },
+    modelReferences: () => {
+      record('modelReferences', null);
+      return [...library].map(([, filePath], i) => ({ id: i + 1, filePath }));
+    }
+  };
+  /** @param {any} [extra] `during` goes to the fake import, the rest to the round */
+  const run = ({ during, ...extra } = {}) => {
+    if (during) opts.during = during;
+    return clock.drive(
+      runRound({
+        db,
+        actions,
+        clock,
+        log: (/** @type {string} */ line) => lines.push(line),
+        writeStateFile: (/** @type {any} */ state) => files.push({ ...state }),
+        shouldStop: () => null,
+        ...extra
+      })
+    );
+  };
+  /** @param {string} name */
+  const callsOf = (name) => calls.filter((c) => c.name === name);
+  const texts = () => lines.map((line) => line.replace(/^\d\d\/\d\d \d\d:\d\d:\d\d (UTC )?/, ''));
+  return { db, clock, calls, callsOf, lines, texts, files, run, hangs, library, accounts, lastFile: () => files[files.length - 1] };
+}
+
+/** Runs fn with console.error captured (the round reports unexpected errors there). @param {() => Promise<void>} fn */
+async function quietErrors(fn) {
+  const original = console.error;
+  /** @type {any[]} */
+  const seen = [];
+  console.error = (...args) => seen.push(args);
+  try {
+    await fn();
+  } finally {
+    console.error = original;
+  }
+  return seen;
+}
+
+// ---------------------------------------------------------------- R-90s
+
+test('R-90s: 90 000 ms between models, also after an account switch; 0 ms before the retry; none after PAREI', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2), M(3)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2), [M(3)]: 'url::' + M(3) },
+    accounts: ACCOUNTS.slice(0, 2),
+    imports: { [M(2)]: [{ status: 'exists', warning: LIMIT_WARNING }] }
+  });
+  const result = await w.run();
+  assert.strictEqual(result.fim, 'fim');
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => [c.arg, c.at - T0, c.conta]),
+    [
+      [M(1), 0, 'a@exemplo.invalid'],
+      [M(2), 90000, 'a@exemplo.invalid'],
+      [M(2), 90000, 'b@exemplo.invalid'],
+      [M(3), 180000, 'b@exemplo.invalid']
+    ]
+  );
+  assert.strictEqual(w.clock.now() - T0, 270000, 'the last model is followed by its 90 s too');
+  assert.strictEqual(w.clock.pending(), 0, 'no timer left behind (each time-limit timer is cancelled)');
+
+  const stopped = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2) },
+    imports: { [M(1)]: [{ status: 'exists', warning: ROBOT_WARNING }] }
+  });
+  assert.strictEqual((await stopped.run()).fim, 'verificacao');
+  assert.strictEqual(stopped.clock.now(), T0, 'no wait after PAREI');
+});
+
+test('R-90s: half-downloaded models wait only after one that was missing profiles', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(4), M(5), M(6)] } },
+    library: { [M(4)]: '/biblioteca/4.3mf', [M(5)]: '/biblioteca/5.3mf', [M(6)]: 'url::' + M(6) },
+    details: { [M(4)]: [3, 3], [M(5)]: [2, 3] }
+  });
+  await w.run();
+  assert.deepStrictEqual(
+    w.calls.filter((c) => ['importLink', 'siteDetails', 'downloadProfiles'].includes(c.name)).map((c) => [c.name, c.arg, c.at - T0]),
+    [
+      ['importLink', M(6), 0],
+      ['siteDetails', M(4), 90000],
+      ['siteDetails', M(5), 90000],
+      ['downloadProfiles', M(5), 90000]
+    ]
+  );
+  assert.strictEqual(w.clock.now() - T0, 180000);
+});
+
+// ---------------------------------------------------------------- R-troca, R-login
+
+test('R-troca: limit → least recently used free account; login also switches (D15); PAREI limite/limite when none is left', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2) },
+    accounts: ACCOUNTS,
+    use: { 'a@exemplo.invalid': 200, 'b@exemplo.invalid': 300, 'd@exemplo.invalid': 100 },
+    imports: {
+      [M(1)]: [
+        { status: 'exists', warning: LIMIT_WARNING },
+        { status: 'exists', warning: LOGIN_WARNING }
+      ],
+      [M(2)]: [
+        { status: 'exists', warning: LIMIT_WARNING },
+        { status: 'exists', warning: LIMIT_WARNING }
+      ]
+    }
+  });
+  const result = await w.run();
+  assert.deepStrictEqual(result, { fim: 'limite', baixados: 1, hung: null });
+  assert.deepStrictEqual(
+    w.callsOf('activate').map((c) => c.arg),
+    ['c@exemplo.invalid', 'd@exemplo.invalid', 'b@exemplo.invalid']
+  );
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => [c.arg, c.conta]),
+    [
+      [M(1), 'a@exemplo.invalid'],
+      [M(1), 'c@exemplo.invalid'],
+      [M(1), 'd@exemplo.invalid'],
+      [M(2), 'd@exemplo.invalid'],
+      [M(2), 'b@exemplo.invalid']
+    ]
+  );
+  const texts = w.texts();
+  for (const line of [
+    'limite diário na conta Conta A: troquei para Conta C',
+    'limite diário na conta Conta C: troquei para Conta D',
+    'limite diário na conta Conta D: troquei para Conta B',
+    `PAREI (1 baixados nesta rodada): ${LIMIT_WARNING}`
+  ])
+    assert.ok(texts.includes(line), `log has: ${line}`);
+  assert.deepStrictEqual(w.lastFile(), { situacao: 'limite', link: PT(2), quando: S0 + 90, conta: 'Conta B', ocupado: false, motivo: 'limite' });
+  const state = /** @type {any} */ (tables.readState(w.db));
+  assert.strictEqual(state.situacao, 'limite');
+  assert.strictEqual(state.motivo, 'limite');
+  assert.deepStrictEqual(tables.readAccountUse(w.db), {
+    'a@exemplo.invalid': 200,
+    'b@exemplo.invalid': S0 + 90,
+    'c@exemplo.invalid': S0,
+    'd@exemplo.invalid': S0
+  });
+});
+
+test('R-troca: every account without a sign-in → limite with motivo "login"; no account at all → the same', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] } },
+    library: { [M(1)]: 'url::' + M(1) },
+    accounts: ACCOUNTS.slice(0, 2),
+    imports: {
+      [M(1)]: [
+        { status: 'exists', warning: LOGIN_WARNING },
+        { status: 'exists', warning: LOGIN_WARNING }
+      ]
+    }
+  });
+  assert.strictEqual((await w.run()).fim, 'limite');
+  assert.deepStrictEqual(
+    w.callsOf('activate').map((c) => c.arg),
+    ['b@exemplo.invalid']
+  );
+  assert.deepStrictEqual(w.lastFile(), { situacao: 'limite', link: PT(1), quando: S0, conta: 'Conta B', ocupado: false, motivo: 'login' });
+
+  const none = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] } },
+    library: { [M(1)]: 'url::' + M(1) },
+    imports: { [M(1)]: [{ status: 'exists', warning: LOGIN_WARNING }] }
+  });
+  assert.strictEqual((await none.run()).fim, 'limite');
+  assert.deepStrictEqual(none.lastFile(), { situacao: 'limite', link: PT(1), quando: S0, conta: '', ocupado: false, motivo: 'login' });
+});
+
+test('R-login: completing profiles, { signIn: true } from makerworld-download also switches account (D15)', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] } },
+    library: { [M(1)]: '/biblioteca/1.3mf' },
+    details: { [M(1)]: [1, 3] },
+    accounts: ACCOUNTS.slice(0, 2),
+    completes: {
+      [M(1)]: [
+        { result: { signIn: true, error: 'Your MakerWorld sign-in has expired. Sign in again' }, error: '' },
+        { result: { saved: ['x.3mf', 'y.3mf'], warning: null }, error: '' }
+      ]
+    }
+  });
+  const result = await w.run();
+  assert.strictEqual(result.fim, 'fim');
+  assert.strictEqual(result.baixados, 1);
+  assert.deepStrictEqual(
+    w.callsOf('activate').map((c) => c.arg),
+    ['b@exemplo.invalid']
+  );
+  assert.deepStrictEqual(
+    w.callsOf('downloadProfiles').map((c) => [c.conta, c.at - T0]),
+    [
+      ['a@exemplo.invalid', 0],
+      ['b@exemplo.invalid', 0]
+    ]
+  );
+  const texts = w.texts();
+  assert.ok(texts.includes('limite diário na conta Conta A: troquei para Conta B'));
+  assert.ok(texts.includes('  + 2 perfis'));
+});
+
+// ---------------------------------------------------------------- R-robo
+
+test('R-robo: the robot check never switches account; verificacao with the /pt/ link; nothing else is called', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(2), M(3)] } },
+    library: { [M(2)]: 'url::' + M(2), [M(3)]: 'url::' + M(3) },
+    accounts: ACCOUNTS.slice(0, 2),
+    imports: { [M(2)]: [{ status: 'exists', warning: ROBOT_WARNING }] }
+  });
+  const result = await w.run();
+  assert.strictEqual(result.fim, 'verificacao');
+  assert.strictEqual(w.callsOf('activate').length, 0);
+  assert.deepStrictEqual(
+    w.calls.map((c) => c.name),
+    ['listLinks', 'checkLinks', 'importLink']
+  );
+  assert.deepStrictEqual(w.lastFile(), { situacao: 'verificacao', link: PT(2), quando: S0, conta: 'Conta A', ocupado: false });
+  assert.ok(w.texts().includes(`PAREI (0 baixados nesta rodada): ${ROBOT_WARNING.slice(0, 120)}`));
+});
+
+// ---------------------------------------------------------------- R-pular
+
+test('R-pular: STL-only and ignored models are skipped (also ignored pending ones, D6); "no print profile" is remembered', async () => {
+  const opts = {
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2), M(3), M(4)] } },
+    library: {
+      [M(1)]: 'url::' + M(1),
+      [M(2)]: 'url::' + M(2),
+      [M(3)]: '/biblioteca/3.3mf',
+      [M(4)]: 'url::' + M(4),
+      [M(5)]: 'url::' + M(5),
+      [M(6)]: 'url::' + M(6)
+    },
+    soStl: [M(1), M(5)],
+    ignorar: [M(2), M(3), M(6)],
+    details: {},
+    imports: { [M(4)]: [{ status: 'exists', warning: NO_PROFILE_WARNING }] }
+  };
+  const w = setup(opts);
+  assert.strictEqual((await w.run()).fim, 'fim');
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => c.arg),
+    [M(4)]
+  );
+  assert.strictEqual(w.callsOf('siteDetails').length, 0, 'an ignored model with a file is not even looked up');
+  assert.ok(w.texts().includes(`só STL (baixar à mão no navegador; anotado na lista Só STL): ${M(4)}`));
+  assert.deepStrictEqual(tables.readLists(w.db).soStl, [M(1), M(5), M(4)]);
+  const painel = /** @type {any} */ (tables.readState(w.db)).painel;
+  assert.deepStrictEqual(painel.colecoes[0], { titulo: 'Exemplo 1', link: COL(1), total: 4, faltam: 0, so_stl: [M(1), M(4)] });
+  assert.deepStrictEqual(painel.links, { total: 3, faltam: 0, so_stl: [M(1), M(4), M(5)], sem_colecao: 0 });
+
+  // the next round does not try it again
+  const before = w.callsOf('importLink').length;
+  assert.strictEqual((await w.run()).fim, 'fim');
+  assert.strictEqual(w.callsOf('importLink').length, before);
+});
+
+// ---------------------------------------------------------------- R-painel, R-minhas
+
+test('R-painel / R-minhas: the panel has exactly the keys the page reads; clean title; library collections', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1), M(2)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: '/biblioteca/2.3mf', [M(3)]: 'url::' + M(3), [M(7)]: '/biblioteca/7.stl' },
+    details: { [M(2)]: [1, 1] },
+    libCollections: [
+      {
+        id: 1,
+        name: 'zeta',
+        smart: false,
+        models: [{ filePath: 'url::' + M(1) }, { filePath: '/biblioteca/2.3mf', source: M(2) }, { filePath: '/biblioteca/2b.3mf', source: M(2) }]
+      },
+      { id: 2, name: 'Alfa', smart: false, models: [{ filePath: 'url::' + M(3) }] },
+      { id: 3, name: 'Pesquisa', smart: true, models: [{ filePath: 'url::' + M(3) }] },
+      { id: 4, name: 'Sem MakerWorld', smart: false, models: [{ filePath: '/biblioteca/x.stl', source: '' }] }
+    ]
+  });
+  const result = await w.run();
+  assert.strictEqual(result.baixados, 2);
+  const state = /** @type {any} */ (tables.readState(w.db));
+  const painel = state.painel;
+  assert.deepStrictEqual(Object.keys(painel).sort(), ['baixados', 'colecoes', 'inicio', 'link', 'links', 'minhas', 'quando', 'situacao', 'ultimo']);
+  assert.strictEqual(painel.situacao, 'fim');
+  assert.strictEqual(painel.inicio, S0);
+  assert.strictEqual(painel.link, '');
+  assert.strictEqual(painel.baixados, 2);
+  assert.deepStrictEqual(painel.ultimo, { link: M(3), nome: '900003.3mf', quando: S0 + 90 });
+  assert.deepStrictEqual(painel.colecoes, [{ titulo: 'Exemplo 1', link: COL(1), total: 2, faltam: 0, so_stl: [], coberta_por: 'zeta' }]);
+  assert.deepStrictEqual(painel.minhas, [
+    { titulo: 'Alfa', id: 2, total: 1, faltam: 0, so_stl: [] },
+    { titulo: 'zeta', id: 1, total: 2, faltam: 0, so_stl: [] }
+  ]);
+  assert.deepStrictEqual(painel.links, { total: 1, faltam: 0, so_stl: [], sem_colecao: 0 });
+  assert.ok(w.texts().includes('Collection "Exemplo 1" by Fulano: 1 de 2 sem arquivo'), 'the log keeps the raw title');
+});
+
+test('R-minhas: before any download the library collections count what is still missing', async () => {
+  const w = setup({
+    library: { [M(1)]: 'url::' + M(1), [M(3)]: 'url::' + M(3) },
+    soStl: [M(3)],
+    libCollections: [{ id: 9, name: 'Exemplo 2', smart: false, models: [{ filePath: 'url::' + M(1) }, { filePath: 'url::' + M(3) }] }]
+  });
+  /** @type {any[]} */
+  const panels = [];
+  assert.strictEqual((await w.run({ during: () => panels.push(/** @type {any} */ (tables.readState(w.db)).painel) })).fim, 'fim');
+  // read inside the only download: the panel already shows the collection and the link-only line
+  assert.deepStrictEqual(panels[0].minhas, [{ titulo: 'Exemplo 2', id: 9, total: 2, faltam: 1, so_stl: [M(3)] }]);
+  assert.deepStrictEqual(panels[0].links, { total: 2, faltam: 1, so_stl: [M(3)], sem_colecao: 0 });
+  assert.strictEqual(panels[0].situacao, 'conferindo');
+});
+
+// ---------------------------------------------------------------- R-ordem, R-links
+
+test('R-ordem / R-links: list order; in each collection pending first, then half-downloaded; then link-only models; fim', async () => {
+  const w = setup({
+    colecoes: [COL(2), COL(1)],
+    remote: {
+      [COL(1)]: { title: 'Exemplo 1', links: [M(3)] },
+      [COL(2)]: { title: 'Exemplo 2', links: [M(2), M(1)] }
+    },
+    library: {
+      [M(1)]: 'url::' + M(1),
+      [M(2)]: '/biblioteca/2.3mf',
+      [M(3)]: 'url::' + M(3),
+      [M(4)]: 'url::' + M(4),
+      [M(9)]: 'url::https://www.printables.com/model/1'
+    },
+    details: { [M(2)]: [1, 2] }
+  });
+  const result = await w.run();
+  assert.deepStrictEqual(result, { fim: 'fim', baixados: 4, hung: null });
+  assert.deepStrictEqual(
+    w.calls.map((c) => [c.name, c.name === 'checkLinks' ? c.arg.split('\n').length : c.arg]),
+    [
+      ['listLinks', COL(2)],
+      ['checkLinks', 2],
+      ['importLink', M(1)],
+      ['siteDetails', M(2)],
+      ['downloadProfiles', M(2)],
+      ['listLinks', COL(1)],
+      ['checkLinks', 1],
+      ['importLink', M(3)],
+      ['modelReferences', null],
+      ['importLink', M(4)]
+    ]
+  );
+  const texts = w.texts();
+  assert.ok(texts.includes('biblioteca: 1 modelos do MakerWorld só como link'));
+  assert.strictEqual(texts[texts.length - 1], 'todas as coleções da lista e os links da biblioteca estão com arquivo (4 baixados nesta rodada)');
+  assert.deepStrictEqual(w.lastFile(), { situacao: 'fim', link: '', quando: S0 + 360, conta: '', ocupado: false });
+});
+
+test('R-links / R-outro: "outro resultado" is logged, the round goes on after 90 s, and the model is tried again as link-only', async () => {
+  const other = 'Not downloaded: MakerWorld answered 500. The online model stays.';
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2) },
+    imports: { [M(1)]: [{ status: 'exists', warning: other }] }
+  });
+  assert.strictEqual((await w.run()).fim, 'fim');
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => [c.arg, c.at - T0]),
+    [
+      [M(1), 0],
+      [M(2), 90000],
+      [M(1), 180000]
+    ]
+  );
+  assert.ok(w.texts().includes(`outro resultado ${M(1)} exists ${other}`));
+});
+
+// ---------------------------------------------------------------- R-baixou
+
+test('R-baixou: "downloaded" counts even with a warning; saved names in the log; link-only line counts sem_colecao', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(3)]: 'url::' + M(3), [M(4)]: 'url::' + M(4) },
+    accounts: ACCOUNTS.slice(0, 2),
+    libCollections: [{ id: 5, name: 'Exemplo 3', smart: false, models: [{ filePath: 'url::' + M(1) }, { filePath: 'url::' + M(3) }] }],
+    imports: {
+      [M(1)]: [{ status: 'downloaded', saved: ['Um.3mf', 'Dois.3mf'], name: 'Um', warning: 'Some profiles were not downloaded: daily download limit' }],
+      [M(4)]: [{ status: 'downloaded', saved: [], name: 'Quatro' }]
+    }
+  });
+  /** @type {any[]} */
+  const linksLines = [];
+  const result = await w.run({
+    during: () => linksLines.push(/** @type {any} */ (tables.readState(w.db)).painel.links)
+  });
+  assert.deepStrictEqual(result, { fim: 'fim', baixados: 3, hung: null });
+  assert.strictEqual(w.callsOf('activate').length, 0, 'a download with a warning is a download');
+  const texts = w.texts();
+  assert.ok(texts.includes(`baixado ${M(1)} → Um.3mf, Dois.3mf`));
+  assert.ok(texts.includes(`baixado ${M(4)} → Quatro`));
+  // the link-only line, read inside each import: M(3) is in a library collection, M(4) is not
+  assert.deepStrictEqual(linksLines.slice(1), [
+    { total: 2, faltam: 2, so_stl: [], sem_colecao: 1 },
+    { total: 2, faltam: 1, so_stl: [], sem_colecao: 1 }
+  ]);
+  const painel = /** @type {any} */ (tables.readState(w.db)).painel;
+  assert.deepStrictEqual(painel.links, { total: 2, faltam: 0, so_stl: [], sem_colecao: 0 });
+  assert.deepStrictEqual(painel.minhas, [{ titulo: 'Exemplo 3', id: 5, total: 2, faltam: 0, so_stl: [] }]);
+  assert.deepStrictEqual(painel.ultimo, { link: M(4), nome: 'Quatro', quando: S0 + 180 });
+  assert.strictEqual(tables.readAccountUse(w.db)['a@exemplo.invalid'], S0 + 180);
+});
+
+// ---------------------------------------------------------------- R-metade
+
+test('R-metade: 2 of 3 profiles → one makerworld-download; 3 of 3 → none; robot while completing → PAREI', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2), M(3), M(4)] } },
+    library: { [M(1)]: '/biblioteca/1.3mf', [M(2)]: '/biblioteca/2.3mf', [M(3)]: '/biblioteca/3.3mf', [M(4)]: '/biblioteca/4.3mf' },
+    details: { [M(1)]: [2, 3], [M(2)]: [3, 3], [M(3)]: [1, 3], [M(4)]: [0, 3] },
+    accounts: ACCOUNTS.slice(0, 2),
+    completes: {
+      [M(1)]: [{ result: { saved: ['p3.3mf'], warning: 'One profile failed' }, error: '' }],
+      [M(3)]: [{ result: null, error: ROBOT_TEXT }]
+    }
+  });
+  const result = await w.run();
+  assert.deepStrictEqual(result, { fim: 'verificacao', baixados: 1, hung: null });
+  assert.deepStrictEqual(
+    w.callsOf('downloadProfiles').map((c) => [c.arg, c.at - T0]),
+    [
+      [M(1), 0],
+      [M(3), 90000]
+    ]
+  );
+  assert.strictEqual(w.callsOf('activate').length, 0);
+  assert.deepStrictEqual(w.texts(), [
+    `completando ${M(1)}: 2 de 3 perfis`,
+    '  + 1 perfis',
+    '  aviso: One profile failed',
+    `completando ${M(3)}: 1 de 3 perfis`,
+    `PAREI (1 baixados nesta rodada): ${ROBOT_TEXT.slice(0, 120)}`
+  ]);
+  assert.deepStrictEqual(w.lastFile(), { situacao: 'verificacao', link: PT(3), quando: S0 + 90, conta: 'Conta A', ocupado: false });
+});
+
+// ---------------------------------------------------------------- R-arquivo
+
+test('R-arquivo: estado.json fields, ocupado while a model downloads, em_andamento in the database; log stamp in the saved zone', async () => {
+  /** @type {any[]} */
+  const inside = [];
+  const w = setup({
+    fuso: 'America/Argentina/Buenos_Aires',
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] } },
+    library: { [M(1)]: 'url::' + M(1) },
+    accounts: ACCOUNTS.slice(0, 1)
+  });
+  await w.run({ during: () => inside.push({ file: w.lastFile(), state: tables.readState(w.db) }) });
+  assert.strictEqual(inside[0].file.ocupado, true);
+  assert.deepStrictEqual(inside[0].state.emAndamento, { link: M(1), desde: S0 });
+  assert.ok(w.lines.includes(`13/11 21:30:00 baixado ${M(1)} → 900001.3mf`), w.lines.join('\n'));
+  assert.deepStrictEqual(w.lastFile(), { situacao: 'fim', link: '', quando: S0 + 90, conta: 'Conta A', ocupado: false });
+  const state = /** @type {any} */ (tables.readState(w.db));
+  assert.strictEqual(state.emAndamento, null);
+  assert.strictEqual(state.situacao, 'fim');
+  assert.strictEqual(state.quando, S0 + 90);
+  assert.strictEqual(state.conta, 'Conta A');
+
+  const utc = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] } },
+    library: { [M(1)]: 'url::' + M(1) }
+  });
+  await utc.run();
+  assert.ok(utc.lines.includes(`14/11 00:30:00 UTC baixado ${M(1)} → 900001.3mf`), utc.lines.join('\n'));
+});
+
+// ---------------------------------------------------------------- R-erro
+
+test('R-erro: an action that throws ends the round in "erro" with the message (V4); a failed download clears em_andamento', async () => {
+  const w = setup({ colecoes: [COL(1)], remote: { [COL(1)]: new Error('sem rede') } });
+  /** @type {any} */
+  let result;
+  const errors = await quietErrors(async () => {
+    result = await w.run();
+  });
+  assert.deepStrictEqual(result, { fim: 'erro', baixados: 0, hung: null });
+  assert.ok(errors.length >= 1, 'also reported on the console');
+  assert.deepStrictEqual(w.texts(), ['ERRO: sem rede']);
+  assert.deepStrictEqual(w.lastFile(), { situacao: 'erro', link: '', quando: S0, conta: '', ocupado: false, mensagem: 'sem rede' });
+  const state = /** @type {any} */ (tables.readState(w.db));
+  assert.strictEqual(state.situacao, 'erro');
+  assert.strictEqual(state.mensagem, 'sem rede');
+
+  const failed = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2) },
+    imports: { [M(1)]: [new Error('There is no Upload folder')] }
+  });
+  await quietErrors(async () => {
+    result = await failed.run();
+  });
+  assert.strictEqual(result.fim, 'erro');
+  assert.deepStrictEqual(
+    failed.callsOf('importLink').map((c) => c.arg),
+    [M(1)]
+  );
+  assert.strictEqual(/** @type {any} */ (tables.readState(failed.db)).emAndamento, null);
+  assert.strictEqual(failed.lastFile().ocupado, false);
+});
+
+// ---------------------------------------------------------------- R-tempo
+
+test('R-tempo: an import that never answers is abandoned after 900 000 ms (V6); em_andamento stays until it ends', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2) },
+    imports: { [M(1)]: ['hang'] }
+  });
+  /** @type {any} */
+  let result;
+  await quietErrors(async () => {
+    result = await w.run();
+  });
+  const message = `o download de ${M(1)} passou de 15 min e foi abandonado; a fila só volta quando ele terminar ou o servidor reiniciar`;
+  assert.strictEqual(result.fim, 'erro');
+  assert.ok(result.hung instanceof Promise, 'the abandoned download is handed back');
+  assert.strictEqual(w.clock.now() - T0, 900000);
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => c.arg),
+    [M(1)]
+  );
+  assert.deepStrictEqual(w.lastFile(), { situacao: 'erro', link: '', quando: S0 + 900, conta: '', ocupado: false, mensagem: message });
+  assert.deepStrictEqual(w.texts(), [`Exemplo 1: 2 de 2 sem arquivo`, `ERRO: ${message}`]);
+  assert.deepStrictEqual(/** @type {any} */ (tables.readState(w.db)).emAndamento, { link: M(1), desde: S0 });
+  w.hangs[0]({ status: 'downloaded', saved: ['tarde.3mf'] });
+  await result.hung;
+  assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).emAndamento, null);
+
+  const late = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] } },
+    library: { [M(1)]: 'url::' + M(1) },
+    imports: { [M(1)]: ['hang'] }
+  });
+  await quietErrors(async () => {
+    result = await late.run();
+  });
+  late.hangs[0](Promise.reject(new Error('it failed late')));
+  await result.hung; // a late failure is swallowed (no unhandled rejection) and still clears em_andamento
+  assert.strictEqual(/** @type {any} */ (tables.readState(late.db)).emAndamento, null);
+});
+
+test('R-tempo: completing profiles that never answers is abandoned after 1 800 000 ms', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] } },
+    library: { [M(1)]: '/biblioteca/1.3mf' },
+    details: { [M(1)]: [1, 2] },
+    completes: { [M(1)]: ['hang'] }
+  });
+  /** @type {any} */
+  let result;
+  await quietErrors(async () => {
+    result = await w.run();
+  });
+  assert.strictEqual(result.fim, 'erro');
+  assert.strictEqual(w.clock.now() - T0, 1800000);
+  assert.strictEqual(
+    w.lastFile().mensagem,
+    `o download de ${M(1)} passou de 30 min e foi abandonado; a fila só volta quando ele terminar ou o servidor reiniciar`
+  );
+  assert.ok(result.hung instanceof Promise);
+});
+
+// ---------------------------------------------------------------- shouldStop
+
+test('shouldStop "janela" on the 2nd model: the 1st ends, no other starts, no 90 s wait; parada/janela', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2) }
+  });
+  const result = await w.run({ shouldStop: () => (w.callsOf('importLink').length >= 1 ? 'janela' : null) });
+  assert.deepStrictEqual(result, { fim: 'parada', baixados: 1, hung: null });
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => c.arg),
+    [M(1)]
+  );
+  assert.strictEqual(w.clock.now(), T0);
+  assert.strictEqual(w.texts()[w.texts().length - 1], 'parei: janela (1 baixados nesta rodada)');
+  assert.deepStrictEqual(w.lastFile(), { situacao: 'parada', link: '', quando: S0, conta: '', ocupado: false, motivo: 'janela' });
+  assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).motivo, 'janela');
+});
+
+test('shouldStop is checked before half-downloaded and link-only models too', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] } },
+    library: { [M(1)]: '/biblioteca/1.3mf', [M(2)]: 'url::' + M(2) },
+    details: { [M(1)]: [1, 2] }
+  });
+  assert.strictEqual((await w.run({ shouldStop: () => (w.callsOf('checkLinks').length ? 'pedido' : null) })).fim, 'parada');
+  assert.deepStrictEqual(
+    w.calls.map((c) => c.name),
+    ['listLinks', 'checkLinks']
+  );
+  /** @type {any} */
+  let asked = 0;
+  const links = setup({ library: { [M(2)]: 'url::' + M(2) } });
+  assert.strictEqual((await links.run({ shouldStop: () => (++asked >= 1 ? 'servidor' : null) })).fim, 'parada');
+  assert.deepStrictEqual(
+    links.calls.map((c) => c.name),
+    ['modelReferences']
+  );
+  assert.strictEqual(links.lastFile().motivo, 'servidor');
+});
+
+// ---------------------------------------------------------------- lists read once
+
+test('lists and account use are read once: saving them during the round counts from the next round', async () => {
+  const w = setup({
+    colecoes: [COL(1), COL(2)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] }, [COL(2)]: { title: 'Exemplo 2', links: [M(2)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2) },
+    accounts: ACCOUNTS.slice(0, 3),
+    imports: { [M(2)]: [{ status: 'exists', warning: LIMIT_WARNING }] },
+    during: (/** @type {string} */ url) => {
+      if (url !== M(1)) return;
+      // saved from the page while the 1st model downloads: an ignore entry and a newer use of Conta B
+      tables.saveLists(w.db, { colecoes: [], ignorar: [{ link: M(2), comentario: '' }] });
+      tables.noteAccountUse(w.db, 'b@exemplo.invalid', S0 + 999);
+    }
+  });
+  await w.run();
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => [c.arg, c.conta]),
+    [
+      [M(1), 'a@exemplo.invalid'],
+      [M(2), 'a@exemplo.invalid'],
+      [M(2), 'b@exemplo.invalid']
+    ]
+  );
+  const order = w.calls.map((c) => (c.name === 'importLink' ? c.arg : c.name));
+  assert.ok(order.indexOf(M(2)) < order.indexOf('modelReferences'), 'still downloaded inside its collection, not only as a link-only model');
+});
+
+// ---------------------------------------------------------------- review fixes
+
+test('a stop answered only once (a "read and clear" request) still stops the round, after the model in progress', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2), M(3)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2), [M(3)]: 'url::' + M(3) }
+  });
+  let given = false;
+  const result = await w.run({
+    shouldStop: () => {
+      if (given || w.callsOf('importLink').length < 1) return null;
+      given = true;
+      return 'pedido';
+    }
+  });
+  assert.deepStrictEqual(result, { fim: 'parada', baixados: 1, hung: null });
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => c.arg),
+    [M(1)]
+  );
+  assert.strictEqual(w.lastFile().motivo, 'pedido');
+});
+
+test('a stop asked before a queued collection: it is not even listed', async () => {
+  const w = setup({
+    colecoes: [COL(1), COL(2)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [] }, [COL(2)]: { title: 'Exemplo 2', links: [] } }
+  });
+  const result = await w.run({ shouldStop: () => (w.callsOf('listLinks').length >= 1 ? 'servidor' : null) });
+  assert.strictEqual(result.fim, 'parada');
+  assert.deepStrictEqual(
+    w.callsOf('listLinks').map((c) => c.arg),
+    [COL(1)]
+  );
+});
+
+test('a closed database at the start ends the round in "erro" (it never rejects)', async () => {
+  const w = setup({ colecoes: [COL(1)], remote: { [COL(1)]: { title: 'Exemplo 1', links: [] } } });
+  w.db.close();
+  /** @type {any} */
+  let result;
+  await quietErrors(async () => {
+    result = await w.run();
+  });
+  assert.strictEqual(result.fim, 'erro');
+  assert.strictEqual(w.lastFile().situacao, 'erro');
+  assert.match(w.lastFile().mensagem, /not open/);
+});
+
+test('a log that fails: the error state is still written (database and file)', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] } },
+    library: { [M(1)]: 'url::' + M(1) }
+  });
+  /** @type {any} */
+  let result;
+  await quietErrors(async () => {
+    result = await w.run({
+      log: () => {
+        throw new Error('disco cheio');
+      }
+    });
+  });
+  assert.strictEqual(result.fim, 'erro');
+  assert.deepStrictEqual(w.lastFile(), { situacao: 'erro', link: '', quando: S0, conta: '', ocupado: false, mensagem: 'disco cheio' });
+  const state = /** @type {any} */ (tables.readState(w.db));
+  assert.strictEqual(state.situacao, 'erro');
+  assert.strictEqual(state.mensagem, 'disco cheio');
+});
+
+test('an estado.json that cannot be written does not stop the round nor leave em_andamento set', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2) }
+  });
+  /** @type {any} */
+  let result;
+  const errors = await quietErrors(async () => {
+    result = await w.run({
+      writeStateFile: () => {
+        throw new Error('sem permissão');
+      }
+    });
+  });
+  assert.deepStrictEqual(result, { fim: 'fim', baixados: 2, hung: null });
+  const state = /** @type {any} */ (tables.readState(w.db));
+  assert.strictEqual(state.situacao, 'fim');
+  assert.strictEqual(state.emAndamento, null);
+  assert.ok(errors.length >= 1, 'reported on the console');
+});
+
+test('after a download the state says "baixando" (import and completing profiles), and the use is noted', async () => {
+  /** @type {any[]} */
+  const seen = [];
+  const w = setup({
+    colecoes: [COL(1), COL(2)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2)] }, [COL(2)]: { title: 'Exemplo 2', links: [M(3), M(4)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2), [M(3)]: '/biblioteca/3.3mf', [M(4)]: '/biblioteca/4.3mf' },
+    details: { [M(3)]: [1, 2], [M(4)]: [1, 2] },
+    accounts: ACCOUNTS.slice(0, 1)
+  });
+  await w.run({ during: (/** @type {string} */ url) => seen.push([url, w.lastFile().situacao, /** @type {any} */ (tables.readState(w.db)).situacao]) });
+  assert.deepStrictEqual(seen, [
+    [M(1), 'conferindo', 'conferindo'],
+    [M(2), 'baixando', 'baixando'],
+    [M(3), 'baixando', 'baixando'],
+    [M(4), 'baixando', 'baixando']
+  ]);
+  // before M(4), the state came from completing M(3): reset it to see that one alone
+  const half = setup({
+    colecoes: [COL(2)],
+    remote: { [COL(2)]: { title: 'Exemplo 2', links: [M(3), M(4)] } },
+    library: { [M(3)]: '/biblioteca/3.3mf', [M(4)]: '/biblioteca/4.3mf' },
+    details: { [M(3)]: [1, 2], [M(4)]: [1, 2] },
+    accounts: ACCOUNTS.slice(0, 1)
+  });
+  /** @type {string[]} */
+  const halfSeen = [];
+  await half.run({ during: (/** @type {string} */ url) => url === M(4) && halfSeen.push(half.lastFile().situacao) });
+  assert.deepStrictEqual(halfSeen, ['baixando']);
+  assert.strictEqual(tables.readAccountUse(half.db)['a@exemplo.invalid'], S0 + 90, 'completing profiles notes the account use');
+});
+
+test('ocupado goes back to false right after "outro resultado" and after STL-only (before the 90 s)', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2) },
+    imports: {
+      [M(1)]: [{ status: 'exists', warning: 'Not downloaded: MakerWorld answered 500. The online model stays.' }],
+      [M(2)]: [{ status: 'exists', warning: NO_PROFILE_WARNING }]
+    }
+  });
+  /** @type {any[]} */
+  const atWait = [];
+  await w.run({
+    shouldStop: () => {
+      if (w.files.length) atWait.push(w.lastFile().ocupado);
+      return null;
+    }
+  });
+  // asked before each model and before each wait; the asks right after M(1) and M(2) see the file at rest
+  assert.ok(atWait.length >= 2);
+  assert.ok(
+    atWait.every((ocupado) => ocupado === false),
+    JSON.stringify(atWait)
+  );
+});
+
+test('motivo: one account hit the real limit, the last one had no sign-in → "limite"', async () => {
+  const w = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] } },
+    library: { [M(1)]: 'url::' + M(1) },
+    accounts: ACCOUNTS.slice(0, 2),
+    imports: {
+      [M(1)]: [
+        { status: 'exists', warning: LIMIT_WARNING },
+        { status: 'exists', warning: LOGIN_WARNING }
+      ]
+    }
+  });
+  assert.strictEqual((await w.run()).fim, 'limite');
+  assert.strictEqual(w.lastFile().motivo, 'limite');
+});
+
+test('STL-only also counts in the library collections; { signIn: true } without text still says why', async () => {
+  const w = setup({
+    library: { [M(4)]: 'url::' + M(4) },
+    libCollections: [{ id: 7, name: 'Exemplo 4', smart: false, models: [{ filePath: 'url::' + M(4) }] }],
+    imports: { [M(4)]: [{ status: 'exists', warning: NO_PROFILE_WARNING }] }
+  });
+  await w.run();
+  assert.deepStrictEqual(/** @type {any} */ (tables.readState(w.db)).painel.minhas, [{ titulo: 'Exemplo 4', id: 7, total: 1, faltam: 0, so_stl: [M(4)] }]);
+
+  const login = setup({
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] } },
+    library: { [M(1)]: '/biblioteca/1.3mf' },
+    details: { [M(1)]: [1, 2] },
+    completes: { [M(1)]: [{ result: { signIn: true }, error: '' }] }
+  });
+  assert.strictEqual((await login.run()).fim, 'limite');
+  assert.ok(login.texts().includes('PAREI (0 baixados nesta rodada): login do MakerWorld vencido'), login.texts().join('\n'));
+  assert.strictEqual(login.lastFile().motivo, 'login');
+});
+
+(async () => {
+  for (const { name, fn } of tests) {
+    try {
+      await fn();
+      console.log('ok ' + name);
+    } catch (err) {
+      console.error('FAIL ' + name + ': ' + (err && err.message));
+      process.exitCode = 1;
+    }
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+})();

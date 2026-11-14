@@ -277,7 +277,8 @@ function reasonAndMessage(partial, row) {
 }
 
 /**
- * Merges the given fields into the single state row (created on the first write). `null` clears
+ * Merges the given fields into the single state row (created on the first write). `quando` is in
+ * seconds since 1970, as in estado.json; the first write without one uses the current time. `null` clears
  * `motivo`, `mensagem`, `painel` and `emAndamento`; a field left out stays as it was.
  * @param {import('better-sqlite3').Database} db
  * @param {Partial<Omit<FilaState, 'motivo' | 'mensagem'>> & { motivo?: string | null, mensagem?: string | null }} partial
@@ -288,7 +289,7 @@ function writeState(db, partial) {
   const row = /** @type {any} */ (db.prepare('SELECT * FROM jp_fila_estado WHERE id = 1').get()) || {
     situacao: 'conferindo',
     link: '',
-    quando: Date.now(),
+    quando: Math.floor(Date.now() / 1000),
     conta: '',
     motivo: null,
     mensagem: null,
