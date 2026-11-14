@@ -1,0 +1,147 @@
+/* Botão "Idioma", criado pelo i18n.js (tradução por camada). Existe em dois lugares:
+   na barra de cima (tela larga) e no menu lateral (celular), um de cada vez.
+   O resto da aparência vem das classes do próprio app (jp-btn, jp-menu). */
+.jp-i18n-language__button {
+  gap: 6px;
+}
+.jp-i18n-language__arrow {
+  opacity: 0.8;
+}
+/* Itens do menu: o ícone de visto marca o idioma atual; nos outros fica o espaço dele. */
+.jp-i18n-language .jp-i18n-language__check {
+  flex: none;
+}
+.jp-i18n-language .jp-menu__item:not([aria-checked="true"]) .jp-i18n-language__check {
+  visibility: hidden;
+}
+/* Fora do celular a barra reserva 260px à direita para o sino e a conta, que ficam
+   POR CIMA dela (layout.css); com o botão Idioma são ~120px a mais, senão a busca e o
+   "Adicionar links" passam por baixo dele (visto em 900px). */
+@media (min-width: 701px) {
+  .jp-topbar:has(.jp-i18n-language--topbar) {
+    padding-right: 380px;
+  }
+}
+/* No menu lateral só aparece no celular. (Seletores com o pai na frente: o CSS do app
+   carrega depois deste e, com a mesma força, o display:inline-flex dele venceria.) */
+.jp-sidebar .jp-i18n-language--sidebar {
+  display: none;
+}
+/* Celular: a barra de cima não tem espaço (a busca ficava com 2 letras), então o
+   botão vai para o menu lateral (☰ Menu), logo abaixo do logotipo. */
+@media (max-width: 700px) {
+  .jp-topbar .jp-i18n-language--topbar {
+    display: none;
+  }
+  .jp-sidebar .jp-i18n-language--sidebar {
+    display: flex;
+    margin: var(--jp-space-2) 10px 0;
+  }
+  .jp-sidebar .jp-i18n-language--sidebar .jp-i18n-language__button {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+/* Janela escondida das miniaturas (servidor): sem a barra de tarefas, cuja animação
+   presa consumia ~3 núcleos de CPU. Ver o comentário no topo do i18n.js. */
+.jp-thumbnail-worker .jp-bgjobs {
+  display: none !important;
+}
+
+/* Botão "Exemplos de pesquisa" (exemplos-busca.js), ao lado da caixa de busca. A lista usa o
+   .jp-menu do app; aqui só fica mais larga, com rolagem e com a busca em fonte de código. */
+.jp-exemplos {
+  flex: none;
+  margin-left: var(--jp-space-1);
+}
+.jp-exemplos .jp-exemplos__menu {
+  min-width: 420px;
+  max-width: min(520px, calc(100vw - 32px));
+  max-height: min(70vh, 620px);
+  overflow-y: auto;
+}
+.jp-exemplos .jp-exemplos__item {
+  height: auto;
+  min-height: 34px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  gap: var(--jp-space-3);
+}
+.jp-exemplos .jp-exemplos__item code {
+  flex: none;
+  min-width: 170px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  color: var(--jp-accent, var(--jp-text));
+}
+.jp-exemplos .jp-exemplos__item span {
+  color: var(--jp-text-2);
+}
+.jp-exemplos .jp-exemplos__grupo {
+  text-align: left;
+  padding: var(--jp-space-2) var(--jp-space-3) 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--jp-text-2);
+}
+.jp-exemplos .jp-exemplos__aviso {
+  text-align: left;
+  padding: var(--jp-space-2) var(--jp-space-3);
+  font-size: 12px;
+  color: var(--jp-text-2);
+  border-bottom: 1px solid var(--jp-border);
+}
+/* No celular a barra só tem lugar para a busca (como o botão Idioma, que vai para o menu ☰). */
+@media (max-width: 700px) {
+  .jp-topbar .jp-exemplos {
+    display: none;
+  }
+}
+
+/* Cartão de pasta ("Pastas como modelos"): o ícone de grupo (os quadradinhos) fica no canto de
+   baixo à esquerda da foto, que nesses cartões está livre (posição escolhida de propósito). Nasceu
+   porque as etiquetas Novo / Sem organizar ficavam no canto de cima e eram cobertas por ele; desde a
+   9.6.1 elas ficam na linha embaixo do título, mas o ícone embaixo é de propósito: manter.
+   Dois níveis de classe: este arquivo carrega ANTES do CSS do app e perderia com a mesma força. */
+.parent-model-group-thumbnail .parent-model-group-corner-badge {
+  top: auto;
+  bottom: 8px;
+}
+
+/* Janela "Tags por IA" (9.4): com 520 px os 3 botões do rodapé saem cortados em português
+   ("Configurações de…", "Cance…", "Marcar 11 mode…"). Só em português ela fica mais larga.
+   html[lang] dá a força para vencer o .jp-ai-run do app, que carrega depois deste arquivo. */
+html[lang="pt-BR"] .jp-ai-run {
+  width: min(620px, calc(100vw - 32px));
+}
+
+/* Cults (cults.js): no painel de um modelo do Cults, o "Baixar para a biblioteca…" do autor (o Cults
+   não dá download) dá lugar ao "Adicionar arquivos baixados…" nosso; na janela do MakerWorld aberta
+   para o Cults, somem o título, as frases que falam do MakerWorld e o "Baixar 3MF" (o cults.js põe as do Cults). */
+.jp-cults-painel #jp-site-download,
+.jp-cults-painel #jp-site-download + p.jp-mw__note,
+dialog.jp-mw-download.jp-cults header > h2.jp-panel-title:not([data-jp-cults]),
+dialog.jp-mw-download.jp-cults .jp-overlay__body > p.jp-meta,
+dialog.jp-mw-download.jp-cults .jp-mw-download__problem:not(#jp-mw-download-folder-problem),
+dialog.jp-mw-download.jp-cults #jp-mw-download-manual > p.jp-meta:not([data-jp-cults]),
+dialog.jp-mw-download.jp-cults #jp-mw-download-start {
+  display: none !important;
+}
+
+/* Início editável (10.12+): o widget sem nada para mostrar, no modo Editar o Início, escreve
+   "Nothing to show right now" pelo CSS do app (content: no ::before), que o i18n.js não alcança
+   (não é texto da página). Mesma força do seletor do app + html[lang] para vencer. */
+html[lang="pt-BR"] .jp-widget.is-editing .jp-widget__body:empty::before {
+  content: 'Nada para mostrar agora';
+}
+
+/* Botão nosso com o atributo hidden tem que sumir de verdade. O app dá display:inline-flex
+   a todo .jp-btn, e isso anula o hidden do navegador: o "Ver na biblioteca como pasta" (colecao-pastas.js)
+   aparecia nas coleções INTELIGENTES, onde não acha nada (elas guardam uma pesquisa, não modelos), e o
+   "Copiar tags para a pasta" (copiar-tags.js) também se esconde assim. .jp-btn[hidden] vence .jp-btn
+   em qualquer ordem de arquivo. */
+.jp-btn[hidden] {
+  display: none !important;
+}

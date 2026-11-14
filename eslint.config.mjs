@@ -30,6 +30,7 @@ export default [
   {
     ignores: [
       'node_modules/**',
+      'pt-BR/**',
       'web-build/**',
       'dist/**',
       'vendor/**',
