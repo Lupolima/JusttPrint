@@ -607,9 +607,18 @@ function makeModelFolder(parent, details) {
       if (error.code !== 'EEXIST') throw error;
       // A model folder still without files (made for files whose upload was refused, or holding
       // only the hidden piece file of an upload that stopped partway): use it, so the next try
-      // does not leave it behind next to a "Name (2)".
+      // does not leave it behind next to a "Name (2)". The same goes for the hidden ".part" file of a
+      // download of ours that stopped partway (a restart). Those left from before this process started
+      // are swept away: after a restart no earlier download can still be running.
       const { TEMP_SUFFIX } = require('./upload-sessions');
-      if (require('./model-folders').isModelFolder(candidate) && fs.readdirSync(candidate).every((name) => name.endsWith(TEMP_SUFFIX))) return candidate;
+      const isPart = (name) => /^\.justtprint-[0-9a-f]+\.part$/.test(name);
+      if (require('./model-folders').isModelFolder(candidate) && fs.readdirSync(candidate).every((name) => name.endsWith(TEMP_SUFFIX) || isPart(name))) {
+        for (const name of fs.readdirSync(candidate).filter(isPart)) {
+          const file = path.join(candidate, name);
+          if (fs.statSync(file).mtimeMs < Date.now() - process.uptime() * 1000) fs.rmSync(file, { force: true });
+        }
+        return candidate;
+      }
     }
   }
   throw new Error('Could not make a folder for the model');
