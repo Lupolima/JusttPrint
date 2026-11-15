@@ -15,7 +15,6 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { getDatabasePath } = require('./db-path');
 const { getSettingValueOr } = require('./settings');
 
 const PREFIX = 'thumbfile:';
@@ -45,8 +44,12 @@ function enabled() {
   return getSettingValueOr('thumbnailFiles', '0') === '1';
 }
 
-/** @param {string} [dbPath] */
-function filesDir(dbPath = getDatabasePath()) {
+/**
+ * db-path is loaded here, not at the top: it loads the app's runtime, which takes over SIGINT and
+ * SIGTERM, and the command line tool (src/server/thumbnail-files-cli.js) loads this module without it.
+ * @param {string} [dbPath]
+ */
+function filesDir(dbPath = require('./db-path').getDatabasePath()) {
   return path.join(path.dirname(dbPath), 'photos', 'model');
 }
 
