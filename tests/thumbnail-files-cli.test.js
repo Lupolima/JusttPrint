@@ -51,6 +51,7 @@ const SCHEMA = `
   CREATE TABLE model_tags (model_id INTEGER, tag_id INTEGER, PRIMARY KEY (model_id, tag_id)) WITHOUT ROWID;
   CREATE TABLE models (id INTEGER PRIMARY KEY AUTOINCREMENT, filePath TEXT, fileName TEXT, partOf TEXT, size REAL,
     has_thumb INTEGER NOT NULL DEFAULT 0, thumbnail TEXT);
+  CREATE TABLE model_files (id INTEGER PRIMARY KEY, model_id INTEGER, digest BLOB);
   CREATE TABLE model_folders (path TEXT PRIMARY KEY, cover TEXT, cover_thumbnail TEXT, created_at TEXT NOT NULL);
   CREATE TABLE grid_thumbnails (model_id INTEGER PRIMARY KEY, data_url TEXT, source_chars INTEGER NOT NULL, made_at TEXT NOT NULL);
   CREATE TRIGGER grid_thumbnails_changed AFTER UPDATE OF thumbnail ON models
@@ -73,9 +74,9 @@ const APP_TRIGGERS = `
     BEGIN UPDATE models SET has_thumb = (NEW.thumbnail IS NOT NULL AND NEW.thumbnail != '') WHERE id = NEW.id; END;
   CREATE TRIGGER models_thumb_flags_update AFTER UPDATE OF thumbnail ON models WHEN OLD.thumbnail IS NOT NEW.thumbnail
     BEGIN UPDATE models SET has_thumb = (NEW.thumbnail IS NOT NULL AND NEW.thumbnail != '') WHERE id = NEW.id; END;
-  CREATE TRIGGER jp_cache_models_update AFTER UPDATE OF thumbnail, filePath, partOf ON models
+  CREATE TRIGGER cache_generation_update AFTER UPDATE OF thumbnail, filePath, partOf ON models
     WHEN OLD.thumbnail IS NOT NEW.thumbnail OR OLD.filePath IS NOT NEW.filePath OR OLD.partOf IS NOT NEW.partOf
-    BEGIN INSERT INTO settings (key, value) VALUES ('jpCacheGeracao', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1; END;
+    BEGIN INSERT INTO settings (key, value) VALUES ('cacheGeneration', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1; END;
 `;
 
 /**
@@ -91,7 +92,7 @@ function makeLibrary(file, { models = 200, withApp = false } = {}) {
   const insert = db.prepare('INSERT INTO models (filePath, fileName, size, thumbnail) VALUES (?, ?, ?, ?)');
   const grid = db.prepare('INSERT INTO grid_thumbnails (model_id, data_url, source_chars, made_at) VALUES (?, ?, ?, ?)');
   db.transaction(() => {
-    db.prepare("INSERT INTO settings (key, value) VALUES ('jpCacheGeracao', '1'), ('theme', 'dark')").run();
+    db.prepare("INSERT INTO settings (key, value) VALUES ('cacheGeneration', '1'), ('theme', 'dark')").run();
     for (const name of ['benchy', 'tools', 'toys']) db.prepare('INSERT INTO tags (name) VALUES (?)').run(name);
     for (let i = 1; i <= models; i++) {
       const parts = [];
@@ -105,6 +106,7 @@ function makeLibrary(file, { models = 200, withApp = false } = {}) {
       const { lastInsertRowid } = insert.run(`/library/model-${i}.stl`, `model-${i}.stl`, i * 1.5, thumbnail);
       if (i % 3 === 0 && thumbnail) grid.run(lastInsertRowid, i % 2 ? GRID_COPY : null, parts[0].length, '2000-01-01T00:00:00.000Z');
       if (i % 4 === 0) db.prepare('INSERT INTO model_tags (model_id, tag_id) VALUES (?, ?)').run(lastInsertRowid, 1 + (i % 3));
+      if (i % 10 === 0) db.prepare('INSERT INTO model_files (model_id, digest) VALUES (?, ?)').run(lastInsertRowid, Buffer.from([i, 0, 255]));
     }
     const cover = db.prepare('INSERT INTO model_folders (path, cover, cover_thumbnail, created_at) VALUES (?, ?, ?, ?)');
     for (let f = 1; f <= 10; f++) cover.run(`/library/folder-${f}`, `model-${f * 10}.stl`, picture(f * 1000), '2000-01-01');
@@ -147,7 +149,7 @@ const rows = (file, sql) => {
 
 /** Run the tool as its own process; its report is the last line it prints. */
 function cli(...args) {
-  const result = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', timeout: 120000 });
   const last = (result.stdout || '').trim().split('\n').pop();
   let report = null;
   try {
@@ -235,7 +237,7 @@ test('a batch converts at most `limit` models, keeps their grid copies, and says
   assert.strictEqual(convert.convertRow(db, 1, { dir }), 'unchanged');
 });
 
-test('a model changed while it is being converted is left as it is, and converted by the next batch', () => {
+test('a model changed while it is being converted is read again: the newer pictures are converted, never overwritten', () => {
   const db = smallLibrary();
   const dir = newDir('cas');
   const changedTo = picture(123456);
@@ -248,14 +250,31 @@ test('a model changed while it is being converted is left as it is, and converte
     return statement.run(value, id, old);
   });
   const first = convert.convertBatch(racing, { afterId: 0, limit: 25, dir });
-  assert.deepStrictEqual([first.rows, first.converted, first.skipped, first.done], [25, 24, 1, false]);
-  assert.strictEqual(db.prepare('SELECT thumbnail FROM models WHERE id = 7').get().thumbnail, changedTo, 'the newer pictures are not overwritten');
-  assert.strictEqual(first.afterId, 6, 'the next batch starts again at the skipped model');
-  const second = convert.convertBatch(db, { afterId: first.afterId, limit: 25, dir });
-  assert.strictEqual(second.converted, 1 + 6, 'model 7, then the ones not reached yet (26 to 31)');
+  assert.deepStrictEqual([first.rows, first.converted, first.stuck, first.done, first.afterId], [25, 25, [], false, 25]);
   const stored = db.prepare('SELECT thumbnail FROM models WHERE id = 7').get().thumbnail;
   assert.ok(files.isRef(stored));
-  assert.strictEqual(files.expand(stored, { dir }), changedTo);
+  assert.strictEqual(files.expand(stored, { dir }), changedTo, 'what was saved meanwhile, not the older pictures');
+});
+
+test('a model whose text never compares back the same is left as it is and reported, even in the last batch', () => {
+  const db = smallLibrary();
+  const dir = newDir('stuck');
+  const before = thumbnails(db);
+  // As with text that is not valid UTF-8: the compare-and-set never matches.
+  const never = withUpdate(db, (statement, value, id, old) => statement.run(value, id, id === 55 ? `${old}x` : old));
+  const seen = [];
+  let afterId = null;
+  for (let round = 0; round < 3; round++) {
+    const result = convert.convertBatch(never, { afterId, limit: 25, dir });
+    seen.push([result.rows, result.converted, result.stuck, result.done]);
+    afterId = result.afterId;
+  }
+  assert.deepStrictEqual(seen, [
+    [25, 25, [], false],
+    [25, 25, [], false],
+    [10, 9, [55], true]
+  ]);
+  assert.deepStrictEqual(db.prepare('SELECT thumbnail FROM models WHERE id = 55').get().thumbnail, before[54].thumbnail);
 });
 
 test('a failure after the files are written and before the update leaves the rows as they were; the next round reuses the files', () => {
@@ -268,7 +287,11 @@ test('a failure after the files are written and before the update leaves the row
     if (++calls === 3) throw new Error('disk gone');
     return statement.run(...args);
   });
-  assert.throws(() => convert.convertBatch(failing, { afterId: 0, limit: 25, dir }), /disk gone/);
+  assert.throws(
+    () => convert.convertBatch(failing, { afterId: 0, limit: 25, dir }),
+    (error) => error.message === 'disk gone' && error.rowId === 3,
+    'the error says which row'
+  );
   assert.deepStrictEqual(thumbnails(db), before, 'the whole batch is rolled back');
   assert.deepStrictEqual(gridRows(db), grid);
   const orphans = listFiles(dir);
@@ -294,6 +317,17 @@ test('a batch stops once its time budget is spent (at least one model each time)
   assert.deepStrictEqual([result.rows, result.converted, result.done, result.afterId], [2, 2, false, 2]);
   const slow = convert.convertBatch(db, { afterId: 2, limit: 25, dir, budgetMs: 10, now });
   assert.deepStrictEqual([slow.rows, slow.afterId], [1, 3]);
+  const short = convert.convertBatch(db, { afterId: 3, limit: 100, dir, budgetMs: 50, now });
+  assert.deepStrictEqual([short.rows, short.done], [2, false], 'fewer rows than the limit, but the budget stopped it before the end');
+});
+
+test('models with an id of 0 or below are converted too', () => {
+  const db = smallLibrary();
+  db.prepare('INSERT INTO models (id, filePath, thumbnail) VALUES (0, ?, ?), (-5, ?, ?)').run('/z.stl', picture(900), '/n.stl', picture(901));
+  const dir = newDir('ids');
+  const result = convert.convertBatch(db, { limit: 100, dir });
+  assert.deepStrictEqual([result.rows, result.converted, result.done], [62, 62, true]);
+  assert.ok(db.prepare('SELECT thumbnail FROM models WHERE id <= 0').pluck().all().every(files.isRef));
 });
 
 test('beforeCommit runs when the files are written and the rows are not committed yet', () => {
@@ -381,7 +415,179 @@ test('extract only reads the database (a WAL one too) and writes every picture o
   assert.strictEqual(again.status, 0, again.stderr);
   assert.strictEqual(again.report.files, 0);
   assert.strictEqual(fileSha(wal), walDigest);
-  assert.deepStrictEqual(sideFiles(wal), [], 'a read-only open of a WAL database leaves no -wal/-shm behind');
+  assert.deepStrictEqual(sideFiles(wal), ['-wal', '-shm'], 'SQLite leaves them after a reader; the tool does not remove them');
+  // The original as --before is only read too: a connection that may write would checkpoint and remove them on close.
+  fs.rmSync(`${wal}-wal`);
+  fs.rmSync(`${wal}-shm`);
+  assert.strictEqual(cli('verify', '--before', wal, '--after', original, '--photos', photos).status, 0);
+  assert.deepStrictEqual([fileSha(wal), sideFiles(wal), fs.statSync(`${wal}-wal`).size], [walDigest, ['-wal', '-shm'], 0]);
+  assert.strictEqual(fs.statSync(`${wal}-wal`).size, 0);
+  assert.match(
+    cli('move', '--db', wal, '--photos', photos).report.error,
+    /-wal is next to the database/,
+    'until whoever knows the app is stopped removes them'
+  );
+});
+
+test("the reading commands leave another connection's -wal and -shm alone, and what it writes is kept", () => {
+  const { dir, original, photos } = setUp({ models: 20 });
+  // A -wal with writes in it, left by a writer that stopped without a checkpoint.
+  const left = copy(original, path.join(dir, 'left.db'));
+  const writer = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      `const D = require('better-sqlite3'); const d = new D(${JSON.stringify(left)}); d.pragma('journal_mode = WAL'); d.pragma('wal_autocheckpoint = 0');
+       d.prepare("INSERT INTO settings VALUES ('written', 'before')").run(); process.kill(process.pid, 'SIGKILL');`
+    ],
+    { cwd: path.join(__dirname, '..') }
+  );
+  assert.strictEqual(writer.signal, 'SIGKILL');
+  const walSize = fs.statSync(`${left}-wal`).size;
+  assert.ok(walSize > 0);
+  for (const args of [
+    ['extract', '--db', left],
+    ['verify', '--after', left]
+  ])
+    assert.strictEqual(cli(...args, '--photos', photos).status, 0);
+  assert.deepStrictEqual([sideFiles(left), fs.statSync(`${left}-wal`).size], [['-wal', '-shm'], walSize], 'the -wal with writes in it is where it was');
+
+  // An app that has the database open: its files stay, and what it writes after the tool is gone is kept.
+  const live = copy(original, path.join(dir, 'live.db'));
+  const app = new Database(live);
+  app.pragma('journal_mode = WAL');
+  app.prepare("INSERT INTO settings VALUES ('app', 'one')").run();
+  for (const args of [
+    ['extract', '--db', live],
+    ['verify', '--after', live]
+  ])
+    assert.strictEqual(cli(...args, '--photos', photos).status, 0);
+  assert.deepStrictEqual(sideFiles(live), ['-wal', '-shm']);
+  app.prepare("INSERT INTO settings VALUES ('app', 'two') ON CONFLICT(key) DO UPDATE SET value = 'two'").run();
+  const other = new Database(live);
+  other.prepare("INSERT INTO settings VALUES ('other', 'yes')").run();
+  other.close();
+  assert.deepStrictEqual(app.prepare("SELECT key, value FROM settings WHERE key IN ('app', 'other') ORDER BY key").all(), [
+    { key: 'app', value: 'two' },
+    { key: 'other', value: 'yes' }
+  ]);
+  app.close();
+  assert.deepStrictEqual(
+    rows(live, "SELECT key FROM settings WHERE key IN ('app', 'other') ORDER BY key").map((row) => row.key),
+    ['app', 'other']
+  );
+});
+
+test('a move stopped with pages already written leaves a hot journal: reading commands refuse it, move rolls it back', () => {
+  const { dir, original, photos } = setUp({ models: 60 });
+  const work = copy(original, path.join(dir, 'hot.db'));
+  // Changes past the cache reach the file before COMMIT; the process then dies.
+  spawnSync(
+    process.execPath,
+    [
+      '-e',
+      `const D = require('better-sqlite3'); const d = new D(${JSON.stringify(work)}); d.pragma('cache_size = 2'); d.exec('BEGIN');
+       d.exec("UPDATE models SET thumbnail = 'thumbfile:x', fileName = fileName || '-changed'"); process.kill(process.pid, 'SIGKILL');`
+    ],
+    { cwd: path.join(__dirname, '..') }
+  );
+  const header = Buffer.alloc(8);
+  const fd = fs.openSync(`${work}-journal`, 'r');
+  fs.readSync(fd, header, 0, 8, 0);
+  fs.closeSync(fd);
+  assert.strictEqual(header.toString('hex'), 'd9d505f920a163d7', 'a hot journal');
+  const out = path.join(dir, 'new.db');
+  for (const args of [
+    ['compact', '--db', work, '--out', out],
+    ['verify', '--after', work, '--photos', photos],
+    ['extract', '--db', work, '--photos', photos]
+  ]) {
+    const refused = cli(...args);
+    assert.strictEqual(refused.status, 1);
+    assert.match(refused.report.error, /-journal is next to the database/);
+  }
+  assert.deepStrictEqual([fs.existsSync(out), fs.existsSync(`${out}.partial`), listFiles(photos)], [false, false, []]);
+  const moved = cli('move', '--db', work, '--photos', photos);
+  assert.strictEqual(moved.status, 0, moved.stderr);
+  assert.deepStrictEqual(sideFiles(work), []);
+  assert.strictEqual(cli('verify', '--before', original, '--after', work, '--photos', photos).status, 0);
+});
+
+test('text that does not come back the same (not valid UTF-8) stops nothing: the row is left and the move fails', () => {
+  const { dir, original, photos } = setUp({ models: 10 });
+  const work = copy(original, path.join(dir, 'utf8.db'));
+  const db = new Database(work);
+  db.prepare("UPDATE models SET thumbnail = CAST(CAST(? AS BLOB) || x'3a3aff3364' AS TEXT) WHERE id = 3").run(picture(777));
+  const raw = db.prepare('SELECT CAST(thumbnail AS BLOB) FROM models WHERE id = 3').pluck().get();
+  db.close();
+  const moved = cli('move', '--db', work, '--photos', photos, '--pause-ms', '0');
+  assert.strictEqual(moved.status, 1, 'it ends, and fails');
+  assert.deepStrictEqual([moved.report.stuck, moved.report.converted], [[3], 8 + 11], 'model 9 has no pictures');
+  assert.deepStrictEqual(rows(work, 'SELECT CAST(thumbnail AS BLOB) AS b FROM models WHERE id = 3')[0].b, raw, 'the row is as it was');
+});
+
+test('the brake waits once for every full --pause-every-mb read, however the reads come', () => {
+  const { brakeFrom } = require(CLI);
+  const waits = [];
+  const brake = brakeFrom({ 'pause-every-mb': '1', 'pause-ms': '10' }, (ms) => waits.push(ms));
+  brake(7.5 * 1024 * 1024); // one large row: 7 pauses at once
+  brake(0.4 * 1024 * 1024);
+  brake(0.2 * 1024 * 1024); // 8.1 MB in all: the 8th
+  brake(100);
+  assert.deepStrictEqual(waits, [70, 10]);
+  const off = [];
+  brakeFrom({ 'pause-ms': '0' }, (ms) => off.push(ms))(500 * 1024 * 1024);
+  assert.deepStrictEqual(off, []);
+  const defaults = [];
+  const standard = brakeFrom({}, (ms) => defaults.push(ms));
+  standard(49 * 1024 * 1024);
+  standard(1024 * 1024);
+  assert.deepStrictEqual(defaults, [50], '50 ms every 50 MB');
+  const each = [];
+  const everyCall = brakeFrom({ 'pause-every-mb': '0', 'pause-ms': '20' }, (ms) => each.push(ms));
+  everyCall(10);
+  everyCall(5 * 1024 * 1024);
+  assert.deepStrictEqual(each, [20, 20], '--pause-every-mb 0: once a call, whatever its size');
+});
+
+test('the brake is used by extract and move', () => {
+  const { dir, original, photos } = setUp({ models: 10 });
+  const slow = cli('extract', '--db', original, '--photos', photos, '--pause-every-mb', '1', '--pause-ms', '100');
+  assert.strictEqual(slow.status, 0, slow.stderr);
+  assert.ok(slow.report.ms >= 1400, `two pictures of 5 MB (7 MB of text each) make 14 pauses: ${slow.report.ms} ms`);
+  const work = copy(original, path.join(dir, 'work.db'));
+  const moved = cli('move', '--db', work, '--photos', photos, '--batch', '1', '--pause-every-mb', '1', '--pause-ms', '100');
+  assert.strictEqual(moved.status, 0, moved.stderr);
+  assert.ok(moved.report.ms >= 1400, `${moved.report.ms} ms`);
+});
+
+test('a move holds the database to itself between its batches', async () => {
+  const { dir, original, photos } = setUp({ models: 30 });
+  const work = copy(original, path.join(dir, 'held.db'));
+  const child = spawn(process.execPath, [CLI, 'move', '--db', work, '--photos', photos, '--batch', '1', '--pause-every-mb', '0', '--pause-ms', '300'], {
+    stdio: 'ignore'
+  });
+  const exited = new Promise((resolve) => child.on('exit', resolve));
+  try {
+    while (listFiles(photos).length < 4) await new Promise((resolve) => setTimeout(resolve, 20));
+    const answers = [];
+    for (let i = 0; i < 5; i++) {
+      const reader = new Database(work, { readonly: true, timeout: 0 });
+      try {
+        reader.prepare('SELECT COUNT(*) FROM models').get();
+        answers.push('read');
+      } catch (error) {
+        answers.push(error.code);
+      } finally {
+        reader.close();
+      }
+      await new Promise((resolve) => setTimeout(resolve, 70));
+    }
+    assert.deepStrictEqual(answers, Array(5).fill('SQLITE_BUSY'), 'nobody reads a half-moved library, not even in the pauses');
+  } finally {
+    child.kill('SIGKILL');
+    await exited;
+  }
 });
 
 test('move, compact and verify: the new database holds references and gives back every picture', () => {
@@ -496,6 +702,72 @@ test('verify finds a changed picture file (and names the model), a deleted model
   assert.deepStrictEqual(schema.report.differences, [{ check: 'schema', name: 'extra' }]);
 });
 
+test('verify sees every kind of difference: covers, rows, the schema, BLOBs, WITHOUT ROWID tables, a damaged index', () => {
+  const { dir, original, photos } = setUp();
+  const work = copy(original, path.join(dir, 'work.db'));
+  assert.strictEqual(cli('move', '--db', work, '--photos', photos).status, 0);
+  assert.strictEqual(cli('verify', '--before', original, '--after', work, '--photos', photos).status, 0);
+  const differences = (name, sql) => {
+    const file = copy(work, path.join(dir, `${name}.db`));
+    const db = new Database(file);
+    db.exec(sql);
+    db.close();
+    const result = cli('verify', '--before', original, '--after', file, '--photos', photos);
+    assert.strictEqual(result.status, 1, name);
+    return result.report.differences;
+  };
+  const cover = { check: 'rows', table: 'model_folders', row: 1, column: 'cover_thumbnail' };
+  assert.deepStrictEqual(
+    differences(
+      'cover',
+      "UPDATE model_folders SET cover_thumbnail = (SELECT cover_thumbnail FROM model_folders WHERE path = '/library/folder-2') WHERE path = '/library/folder-1'"
+    ),
+    [cover]
+  );
+  assert.deepStrictEqual(differences('no-cover', "UPDATE model_folders SET cover_thumbnail = NULL WHERE path = '/library/folder-1'"), [cover]);
+  assert.deepStrictEqual(differences('folder', "DELETE FROM model_folders WHERE path = '/library/folder-2'"), [
+    { check: 'rows', table: 'model_folders', row: 2, column: 'path' }
+  ]);
+  assert.deepStrictEqual(differences('extra', "INSERT INTO models (filePath) VALUES ('/library/extra.stl')"), [
+    { check: 'rows', table: 'models', row: 201, column: 'added' },
+    { check: 'rows', table: 'sqlite_sequence', row: 2, column: 'seq' }
+  ]);
+  assert.deepStrictEqual(differences('dropped', 'DROP TRIGGER grid_thumbnails_removed'), [{ check: 'schema', name: 'grid_thumbnails_removed' }]);
+  assert.deepStrictEqual(
+    differences(
+      'trigger',
+      'DROP TRIGGER grid_thumbnails_removed; CREATE TRIGGER grid_thumbnails_removed AFTER DELETE ON models BEGIN DELETE FROM grid_thumbnails WHERE model_id = OLD.id + 1; END;'
+    ),
+    [{ check: 'schema', name: 'grid_thumbnails_removed' }]
+  );
+  assert.deepStrictEqual(differences('blob', "UPDATE model_files SET digest = x'140001' WHERE id = 2"), [
+    { check: 'rows', table: 'model_files', row: 2, id: 2, column: 'digest' }
+  ]);
+  assert.deepStrictEqual(differences('without-rowid', 'UPDATE model_tags SET tag_id = 3 WHERE model_id = 4'), [
+    { check: 'rows', table: 'model_tags', row: 1, column: 'tag_id' }
+  ]);
+
+  // A key changed inside a page of an index: the rows read the same, only integrity_check sees it.
+  const damaged = copy(work, path.join(dir, 'damaged.db'));
+  const db = new Database(damaged, { readonly: true });
+  const page = db.prepare("SELECT pageno FROM dbstat WHERE name = 'sqlite_autoindex_tags_1' AND pagetype = 'leaf'").pluck().get();
+  const size = db.pragma('page_size', { simple: true });
+  db.close();
+  const bytes = fs.readFileSync(damaged);
+  const at = bytes.indexOf(Buffer.from('benchy'), (page - 1) * size);
+  assert.ok(at >= (page - 1) * size && at < page * size, 'the key is in that page');
+  bytes.write('zzz', at);
+  fs.writeFileSync(damaged, bytes);
+  assert.deepStrictEqual(cli('verify', '--before', original, '--after', damaged, '--photos', photos).report.differences, [{ check: 'integrity' }]);
+  assert.deepStrictEqual(cli('verify', '--after', damaged, '--photos', photos).report.differences, [{ check: 'integrity' }]);
+
+  const ignored = cli('verify', '--before', original, '--after', work, '--photos', photos, '--allow', 'models');
+  assert.strictEqual(ignored.status, 0);
+  assert.deepStrictEqual([ignored.report.warnings, ignored.report.allowed], [['--allow models is not used: models is always compared row by row'], []]);
+  const stillCompared = cli('verify', '--before', original, '--after', path.join(dir, 'extra.db'), '--photos', photos, '--allow', 'models');
+  assert.deepStrictEqual(stillCompared.report.differences[0], { check: 'rows', table: 'models', row: 201, column: 'added' });
+});
+
 test("move refuses the app's own database, one with -wal next to it and one another process holds, and changes nothing", () => {
   const { dir, original, photos } = setUp({ models: 20 });
   const live = copy(original, path.join(newDir('app'), 'justtprint.db'));
@@ -522,6 +794,7 @@ test("move refuses the app's own database, one with -wal next to it and one anot
   holder.close();
   assert.strictEqual(held.status, 1);
   assert.match(held.report.error, /another process/);
+  assert.ok(held.report.ms < 3000, `refused at once, not after waiting for the lock: ${held.report.ms} ms`);
   assert.strictEqual(fileSha(work), digest);
   assert.deepStrictEqual(listFiles(photos), [], 'no picture written either');
 });
@@ -585,16 +858,16 @@ test("verify of a library with the app's triggers: what they change is allowed o
     '--photos',
     photos,
     '--allow',
-    'settings:jpCacheGeracao',
+    'settings:cacheGeneration',
     '--allow',
     'oversized_thumbnails'
   );
   assert.strictEqual(allowed.status, 0, JSON.stringify(allowed.report));
   assert.deepStrictEqual(allowed.report.allowed, [
     { allow: 'oversized_thumbnails', rowsBefore: 2, rowsAfter: 0 },
-    { allow: 'settings:jpCacheGeracao', changed: true }
+    { allow: 'settings:cacheGeneration', changed: true }
   ]);
-  const onlyOne = cli('verify', '--before', original, '--after', out, '--photos', photos, '--allow', 'settings:jpCacheGeracao');
+  const onlyOne = cli('verify', '--before', original, '--after', out, '--photos', photos, '--allow', 'settings:cacheGeneration');
   assert.strictEqual(onlyOne.status, 1);
   assert.deepStrictEqual(
     onlyOne.report.differences.map((difference) => difference.table),
@@ -614,7 +887,7 @@ test("verify of a library with the app's triggers: what they change is allowed o
     '--photos',
     photos,
     '--allow',
-    'settings:jpCacheGeracao',
+    'settings:cacheGeneration',
     '--allow',
     'oversized_thumbnails'
   );

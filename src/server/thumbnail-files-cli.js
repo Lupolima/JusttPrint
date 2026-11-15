@@ -7,18 +7,31 @@
  * them back. It opens the database itself (better-sqlite3) and loads nothing of the app: no
  * database setup, no runtime (which takes over SIGINT/SIGTERM, so Ctrl+C would wait for the end).
  *
- *   extract --db <database> --photos <folder> [--limit N]
+ *   extract --db <database> --photos <folder> [--limit N] [--pause-every-mb 50] [--pause-ms 50]
  *       Reads the database only and writes the picture files that are missing. Fine on a backup
  *       copy while the app runs, days before the move: the move then only finds the files.
- *   move    --db <copy> --photos <folder> [--batch 200] [--pause-ms 50]
+ *   move    --db <copy> --photos <folder> [--batch 200] [--pause-every-mb 50] [--pause-ms 50]
  *       Pictures in models.thumbnail and model_folders.cover_thumbnail become references (one
- *       transaction a batch, grid copies kept). Only on a copy, with the app stopped.
+ *       transaction a batch, grid copies kept). Only on a copy, with the app stopped. A row whose
+ *       text cannot be stored back the same (bytes that are not valid UTF-8) is left as it is and
+ *       reported: the command then fails.
  *   compact --db <copy> --out <new>
  *       VACUUM INTO <new>.partial, flushed, renamed to <new>: the space of the pictures comes back.
  *   verify  [--before <original>] --after <new> --photos <folder> [--allow <table>[:<key>]]...
  *       The proof (see verify below). Without --before: only the files and the integrity check.
- *   inline  --db <copy> --photos <folder> [--batch 200] [--pause-ms 50]
+ *   inline  --db <copy> --photos <folder> [--batch 200] [--pause-every-mb 50] [--pause-ms 50]
  *       The way back: references become data URLs again.
+ *
+ * --pause-ms after every --pause-every-mb of pictures read (extract, move, inline): a breath for the
+ * disk under a long read (a USB drive); --pause-ms 0 turns it off.
+ *
+ * extract, compact and verify only read. Reading a database in WAL mode leaves an empty -wal and a
+ * -shm next to it (SQLite makes them for any reader and does not remove them when the reader cannot
+ * write the database); the tool never removes them, because an app may have opened the database
+ * meanwhile and they are then its own. Remove them only with nothing else using the database, before
+ * move or compact, which refuse a database with them. A -journal next to the database (a move or
+ * inline stopped in the middle) is refused by the reading commands: running move or inline again
+ * rolls it back first.
  *
  * Each command prints one JSON line (counts and times; no names, paths or titles of models). Exit
  * code 0 only when it succeeded (verify: when everything matches), 1 otherwise, 2 for a wrong
@@ -36,19 +49,19 @@ const thumbnailFiles = require('../core/thumbnail-files');
 class UsageError extends Error {}
 
 const COMMANDS = {
-  extract: { required: ['db', 'photos'], optional: ['limit'], run: extract },
-  move: { required: ['db', 'photos'], optional: ['batch', 'pause-ms'], run: (o) => rewrite(o, convert.convertBatch, syncDisk) },
+  extract: { required: ['db', 'photos'], optional: ['limit', 'pause-every-mb', 'pause-ms'], run: extract },
+  move: { required: ['db', 'photos'], optional: ['batch', 'pause-every-mb', 'pause-ms'], run: (o) => rewrite(o, convert.convertBatch, syncDisk) },
   compact: { required: ['db', 'out'], optional: [], run: compact },
   verify: { required: ['after', 'photos'], optional: ['before', 'allow'], run: verify },
-  inline: { required: ['db', 'photos'], optional: ['batch', 'pause-ms'], run: (o) => rewrite(o, convert.inlineBatch) }
+  inline: { required: ['db', 'photos'], optional: ['batch', 'pause-every-mb', 'pause-ms'], run: (o) => rewrite(o, convert.inlineBatch) }
 };
 
 const USAGE = `usage: thumbnail-files-cli.js <command> [options]
-  extract --db <database> --photos <folder> [--limit N]
-  move    --db <copy> --photos <folder> [--batch 200] [--pause-ms 50]
+  extract --db <database> --photos <folder> [--limit N] [--pause-every-mb 50] [--pause-ms 50]
+  move    --db <copy> --photos <folder> [--batch 200] [--pause-every-mb 50] [--pause-ms 50]
   compact --db <copy> --out <new>
   verify  [--before <original>] --after <new> --photos <folder> [--allow <table>[:<key>]]...
-  inline  --db <copy> --photos <folder> [--batch 200] [--pause-ms 50]`;
+  inline  --db <copy> --photos <folder> [--batch 200] [--pause-every-mb 50] [--pause-ms 50]`;
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
@@ -75,6 +88,27 @@ function count(value, name, fallback) {
 }
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * --pause-ms after every --pause-every-mb read: called with the characters read since the last call.
+ * @param {Record<string, any>} options
+ * @param {(ms: number) => void} [wait]
+ */
+function brakeFrom(options, wait = sleep) {
+  const pauseMs = count(options['pause-ms'], 'pause-ms', 50);
+  const every = count(options['pause-every-mb'], 'pause-every-mb', 50) * 1024 * 1024;
+  let read = 0;
+  return (/** @type {number} */ chars) => {
+    if (!pauseMs) return;
+    // --pause-every-mb 0: one pause each call (each row of extract, each batch of move and inline).
+    if (!every) return wait(pauseMs);
+    read += chars;
+    // One pause for each full --pause-every-mb: a 120 MB row waits as long as 120 MB of small ones.
+    const pauses = Math.floor(read / every);
+    read -= pauses * every;
+    if (pauses) wait(pauses * pauseMs);
+  };
+}
 
 /** Files written without an fsync each (durable: false) reach the disk here, before the tool says it is done. */
 function syncDisk() {
@@ -106,24 +140,16 @@ const pictureTables = (db) =>
   Object.keys(convert.TABLES).filter((name) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
 
 /**
- * A read-only connection. On a database in WAL mode it creates -wal and -shm next to the file and
- * leaves them after closing; the ones it created are removed again, so the folder is left as it was
- * (move and compact refuse a database with them, as the sign that an app has it open).
+ * A read-only connection. It never removes anything: on a database in WAL mode SQLite leaves an
+ * empty -wal and a -shm after it, and an app that opened the database meanwhile would lose what it
+ * writes if they were removed under it (see the usage text above). A -journal means a move or inline
+ * stopped in the middle: the rollback needs to write, so it is left to running that command again.
  */
 function openReadOnly(file) {
-  const created = ['-wal', '-shm'].filter((ext) => !fs.existsSync(file + ext));
+  if (fs.existsSync(`${file}-journal`))
+    throw new Error(`refused: ${path.basename(file)}-journal is next to the database (a move or inline stopped in the middle: run it again first)`);
   const db = new Database(file, { readonly: true, fileMustExist: true });
-  return {
-    db,
-    close() {
-      db.close();
-      if (created.includes('-wal')) {
-        if (fs.existsSync(`${file}-wal`) && fs.statSync(`${file}-wal`).size > 0) return; // never ours: a reader writes nothing
-        fs.rmSync(`${file}-wal`, { force: true });
-      }
-      if (created.includes('-shm') && !fs.existsSync(`${file}-wal`)) fs.rmSync(`${file}-shm`, { force: true });
-    }
-  };
+  return { db, close: () => db.close() };
 }
 
 /** A -wal or -shm next to the file: an app has it open, or did not close it. */
@@ -148,8 +174,10 @@ function countParts(db) {
   return { references, kept };
 }
 
-function extract({ db: file, photos, limit }) {
+function extract(options) {
+  const { db: file, photos, limit } = options;
   const max = count(limit, 'limit', Infinity);
+  const brake = brakeFrom(options);
   const dir = path.resolve(photos);
   const before = countFiles(dir);
   const { db, close } = openReadOnly(path.resolve(file));
@@ -163,7 +191,9 @@ function extract({ db: file, photos, limit }) {
       for (const value of db.prepare(`SELECT ${column} FROM ${table} ORDER BY ${key}`).pluck().iterate()) {
         if (rows >= max) break;
         rows++;
-        if (typeof value !== 'string' || !value.includes('data:')) continue;
+        if (typeof value !== 'string') continue;
+        brake(value.length);
+        if (!value.includes('data:')) continue;
         for (const part of value.split('::')) {
           if (!part.startsWith('data:')) continue;
           if (thumbnailFiles.isRef(thumbnailFiles.toFile(part, { dir, durable: false }))) pictures++;
@@ -182,10 +212,11 @@ function extract({ db: file, photos, limit }) {
  * move and inline: the same checks, then every picture table in batches. beforeCommit (move: sync)
  * puts each batch's files on disk before the batch's rows point at them.
  */
-function rewrite({ db: given, photos, batch, 'pause-ms': pause }, runBatch, beforeCommit) {
+function rewrite(options, runBatch, beforeCommit) {
+  const { db: given, photos, batch } = options;
   const file = path.resolve(given);
   const limit = count(batch, 'batch', 200) || 1;
-  const pauseMs = count(pause, 'pause-ms', 50);
+  const brake = brakeFrom(options);
   const dir = path.resolve(photos);
   if (path.basename(file) === 'justtprint.db') throw new Error("refused: this is the app's own database; work on a copy");
   if (!fs.existsSync(file)) throw new Error('refused: the database does not exist');
@@ -194,6 +225,8 @@ function rewrite({ db: given, photos, batch, 'pause-ms': pause }, runBatch, befo
   // timeout 0: a lock held by another process is a refusal, not a wait.
   const db = new Database(file, { fileMustExist: true, timeout: 0 });
   const totals = { rows: 0, converted: 0 };
+  /** @type {number[]} */
+  const stuck = [];
   try {
     try {
       db.exec('BEGIN EXCLUSIVE');
@@ -201,21 +234,24 @@ function rewrite({ db: given, photos, batch, 'pause-ms': pause }, runBatch, befo
     } catch (error) {
       throw new Error(`refused: another process has the database open (${error.message})`, { cause: error });
     }
+    // Held from the first write to the end: no other connection can come in between the batches.
+    db.pragma('locking_mode = EXCLUSIVE');
     // A rollback journal from here on: a stop in the middle leaves a -journal that SQLite rolls back
     // when the file is opened again, so running the command again ends the same.
     if (String(db.pragma('journal_mode = DELETE', { simple: true })).toLowerCase() !== 'delete') throw new Error('refused: the database cannot leave WAL mode');
     // On, it would overwrite every freed page with zeros: the whole size of the pictures written again.
     db.pragma('secure_delete = OFF');
     for (const table of pictureTables(db)) {
-      let afterId = 0;
+      /** @type {number | null} */
+      let afterId = null;
       for (;;) {
         const result = runBatch(db, { table, afterId, limit, dir, durable: false, beforeCommit });
         totals.rows += result.rows;
         totals.converted += result.converted;
+        stuck.push(...result.stuck);
         afterId = result.afterId;
         if (result.done) break;
-        // A breath between batches for the disk (a USB drive under a long read).
-        if (pauseMs) sleep(pauseMs);
+        brake(result.chars);
       }
     }
     Object.assign(totals, countParts(db));
@@ -224,7 +260,10 @@ function rewrite({ db: given, photos, batch, 'pause-ms': pause }, runBatch, befo
     db.close();
   }
   syncDisk();
-  return { ...totals, files: countFiles(dir) - filesBefore };
+  const report = { ...totals, files: countFiles(dir) - filesBefore };
+  if (!stuck.length) return report;
+  // Left as they were, so the copy is not the whole library moved: the command fails.
+  return { ...report, ok: false, error: `${stuck.length} row(s) could not be stored back the same and were left as they were`, stuck: stuck.slice(0, 100) };
 }
 
 function compact({ db: given, out: target }) {
@@ -381,6 +420,11 @@ function verify({ before: beforeFile, after: afterFile, photos, allow }) {
 
       const allowed = parseAllow(allow, before.db);
       report.allowed = [];
+      for (const rule of allowed) {
+        if (rule.table in convert.TABLES) {
+          (report.warnings ||= []).push(`--allow ${rule.item} is not used: ${rule.table} is always compared row by row`);
+        }
+      }
       report.rows = 0;
       const names = new Set(tablesToCompare(after.db).map(([name]) => name));
       for (const [table, order] of tablesToCompare(before.db)) {
@@ -432,11 +476,12 @@ function main(argv = process.argv.slice(2)) {
     return report.ok === false ? 1 : 0;
   } catch (error) {
     if (error instanceof UsageError) console.error(`${error.message}\n${USAGE}`);
-    console.log(JSON.stringify({ command, ok: false, error: error.message, ms: Date.now() - started }));
+    const rowId = error && typeof error === 'object' && error.rowId !== undefined ? { rowId: error.rowId } : {};
+    console.log(JSON.stringify({ command, ok: false, error: error.message, ...rowId, ms: Date.now() - started }));
     return error instanceof UsageError ? 2 : 1;
   }
 }
 
 if (require.main === module) process.exitCode = main();
 
-module.exports = { main };
+module.exports = { brakeFrom, main };
