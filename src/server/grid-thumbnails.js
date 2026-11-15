@@ -87,11 +87,10 @@ const MISSING_IDS_SQL = 'SELECT m.id FROM models m WHERE NOT EXISTS (SELECT 1 FR
 function missing() {
   const db = table();
   const large = db.prepare("SELECT filePath FROM models WHERE id = ? AND octet_length(thumbnail) > ? AND thumbnail LIKE 'data:image%'");
-  // A first picture kept as a file: its size from the file, which is not read.
+  // A first picture kept as a file: its size from the file, which is not read. Lists of any length
+  // (a long one mixes files with pictures that stay in the database); only their start is brought over.
   const asFile = thumbnailFiles.enabled()
-    ? db.prepare(
-        `SELECT filePath, thumbnail FROM models WHERE id = ? AND octet_length(thumbnail) <= ${thumbnailFiles.REF_LIST_MAX_CHARS} AND thumbnail LIKE 'thumbfile:%'`
-      )
+    ? db.prepare("SELECT filePath, substr(thumbnail, 1, 81) AS head FROM models WHERE id = ? AND thumbnail LIKE 'thumbfile:%'")
     : null;
   const found = [];
   for (const { id } of db.prepare(MISSING_IDS_SQL).all()) {
@@ -101,11 +100,11 @@ function missing() {
   return found;
 }
 
+/** @param {{ filePath: string, head: string } | undefined} row head: the first 81 characters, a reference and `::`. */
 function firstFileIsLarge(row) {
   if (!row) return null;
-  const end = row.thumbnail.indexOf('::');
   try {
-    return thumbnailFiles.expandedLength(end === -1 ? row.thumbnail : row.thumbnail.slice(0, end)) > SMALL_ENOUGH_CHARS ? row : null;
+    return thumbnailFiles.expandedLength(row.head.split('::')[0]) > SMALL_ENOUGH_CHARS ? row : null;
   } catch (_) {
     return null;
   }

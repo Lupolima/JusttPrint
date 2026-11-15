@@ -25,10 +25,14 @@ function setDefaultThumbnailIndex(thumbnailString, index) {
 
 async function saveThumbnail(filePath, thumbnail) {
   try {
-    // As files when that is on; a list of references (small) is passed so none is lost (src/core/thumbnail-files.js).
+    // As files when that is on; the value being replaced is passed so no reference in it is lost
+    // (src/core/thumbnail-files.js). A short one always; with the setting on, a long one that holds
+    // a reference too (pictures that stay in the database mixed with files). With it off a long
+    // value is never read here: the save costs what it did.
+    const orLong = thumbnailFiles.enabled() ? ` OR instr(thumbnail, '${thumbnailFiles.PREFIX}') > 0` : '';
     const previous = database.db
       .prepare(
-        `SELECT CASE WHEN octet_length(thumbnail) <= ${thumbnailFiles.REF_LIST_MAX_CHARS} THEN thumbnail END AS thumbnail FROM models WHERE filePath = ?`
+        `SELECT CASE WHEN octet_length(thumbnail) <= ${thumbnailFiles.REF_LIST_MAX_CHARS}${orLong} THEN thumbnail END AS thumbnail FROM models WHERE filePath = ?`
       )
       .get(filePath);
     database.db

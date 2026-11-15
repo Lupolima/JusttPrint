@@ -22,6 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const database = require('../core/database');
+const { samePictureAs } = require('../core/thumbnail-files');
 
 /** The kinds of media a model folder keeps, each in its own subfolder. */
 const KINDS = {
@@ -346,13 +347,15 @@ async function coverImage(filePath, deps = {}) {
   return ext !== '.svg' && original.length <= COVER_MAX_RAW_CHARS ? original : null;
 }
 
-/** Put `image` first in a model's thumbnails, instead of the folder's earlier cover `previous`. */
-function putFirst(filePath, image, previous) {
+/**
+ * Put `image` first in a model's thumbnails, instead of the folder's earlier cover `previous`.
+ * `isImage`/`isPrevious` (src/core/thumbnail-files.js samePictureAs) are made once for a folder.
+ */
+function putFirst(filePath, image, previous, isImage = samePictureAs(image), isPrevious = samePictureAs(previous)) {
   const { parseThumbnails } = require('../core/thumbnails');
   const row = database.db.prepare('SELECT thumbnail FROM models WHERE filePath = ?').get(filePath);
   const current = (row && row.thumbnail) || '';
-  const { samePicture } = require('../core/thumbnail-files');
-  const list = parseThumbnails(current).filter((thumb) => !samePicture(thumb, image) && (!previous || !samePicture(thumb, previous)));
+  const list = parseThumbnails(current).filter((thumb) => !isImage(thumb) && (!previous || !isPrevious(thumb)));
   const next = image ? [image, ...list].join('::') : list.join('::');
   // Unchanged (the cover is already first): no write. reapplyAllCovers runs after every thumbnail
   // job, and rewriting every file of every folder with a cover each time took most of the
@@ -380,7 +383,10 @@ async function setCover(dir, name, deps = {}) {
     image = /** @type {string} */ (require('../core/thumbnail-files').toStored(image));
   }
   const files = modelFiles(folder);
-  for (const filePath of files) putFirst(filePath, image, before && before.cover_thumbnail);
+  const previous = before && before.cover_thumbnail;
+  const isImage = samePictureAs(image);
+  const isPrevious = samePictureAs(previous);
+  for (const filePath of files) putFirst(filePath, image, previous, isImage, isPrevious);
   db.prepare('UPDATE model_folders SET cover = ?, cover_thumbnail = ? WHERE path = ?').run(name || null, image, folder);
   const events = require('./events');
   // The cards show the new picture (the browser keeps their pictures until told).
@@ -398,33 +404,45 @@ function reapplyCover(dir) {
   const folder = resolveFolder(dir);
   if (!folder) return;
   const db = table();
-  const row = db.prepare('SELECT octet_length(cover_thumbnail) AS bytes FROM model_folders WHERE path = ? AND cover_thumbnail IS NOT NULL').get(folder);
+  const thumbnailFiles = require('../core/thumbnail-files');
+  // A cover kept as a file (a reference is under 80 characters) comes with its size: see coverKey.
+  const row = db
+    .prepare(
+      'SELECT octet_length(cover_thumbnail) AS bytes, CASE WHEN octet_length(cover_thumbnail) < 100 THEN cover_thumbnail END AS short FROM model_folders WHERE path = ? AND cover_thumbnail IS NOT NULL'
+    )
+    .get(folder);
   if (!row) return;
   // A file is checked again only when its thumbnails or the cover changed size since the cover was
   // last found first: sizes come from the row header, the thumbnails themselves are not read.
   // Reading every file's thumbnails took ~50 s and 4 GB on a Raspberry Pi after every thumbnail job,
   // with the whole server waiting.
   const size = db.prepare('SELECT octet_length(thumbnail) AS bytes FROM models WHERE filePath = ?');
-  // Pictures kept as files are references of the same length: a changed list keeps its size, so
-  // the sizes say nothing. Such values are small (only those are looked at), and putFirst writes
+  // Every cover kept as a file has the same length, so a new one would pass for the old: what is
+  // kept for it is a number from its name instead (negative, never a size).
+  const { PREFIX } = thumbnailFiles;
+  const coverKey = thumbnailFiles.isRef(row.short) ? -parseInt(row.short.slice(PREFIX.length, PREFIX.length + 13), 16) : row.bytes;
+  // With the setting on, new pictures are references, and a list of references keeps its length
+  // when its pictures change: such lists are always looked at. They are small, and putFirst writes
   // nothing when nothing changed.
-  const thumbnailFiles = require('../core/thumbnail-files');
-  const small = (column) => `octet_length(${column}) <= ${thumbnailFiles.REF_LIST_MAX_CHARS}`;
-  const coverAsFile = !!db
-    .prepare(`SELECT 1 FROM model_folders WHERE path = ? AND ${small('cover_thumbnail')} AND cover_thumbnail LIKE 'thumbfile:%'`)
-    .get(folder);
   const asFile = thumbnailFiles.enabled()
-    ? db.prepare(`SELECT 1 FROM models WHERE filePath = ? AND ${small('thumbnail')} AND instr(thumbnail, 'thumbfile:') > 0`)
+    ? db.prepare(
+        `SELECT 1 FROM models WHERE filePath = ? AND octet_length(thumbnail) <= ${thumbnailFiles.REF_LIST_MAX_CHARS} AND instr(thumbnail, '${PREFIX}') > 0`
+      )
     : null;
   const checked = db.prepare('SELECT 1 FROM cover_checked WHERE filePath = ? AND cover_bytes = ? AND thumb_bytes IS ?');
   const remember = db.prepare('INSERT OR REPLACE INTO cover_checked (filePath, cover_bytes, thumb_bytes) VALUES (?, ?, ?)');
   let cover = null;
+  /** @type {(part: unknown) => boolean} */
+  let isCover = () => false;
   for (const filePath of modelFiles(folder)) {
-    const bySize = !coverAsFile && !(asFile && asFile.get(filePath));
-    if (bySize && checked.get(filePath, row.bytes, size.get(filePath).bytes)) continue;
-    if (cover === null) cover = db.prepare('SELECT cover_thumbnail FROM model_folders WHERE path = ?').get(folder).cover_thumbnail;
-    putFirst(filePath, cover, null);
-    if (bySize) remember.run(filePath, row.bytes, size.get(filePath).bytes);
+    const bySize = !(asFile && asFile.get(filePath));
+    if (bySize && checked.get(filePath, coverKey, size.get(filePath).bytes)) continue;
+    if (cover === null) {
+      cover = row.short ?? db.prepare('SELECT cover_thumbnail FROM model_folders WHERE path = ?').get(folder).cover_thumbnail;
+      isCover = samePictureAs(cover);
+    }
+    putFirst(filePath, cover, null, isCover);
+    if (bySize) remember.run(filePath, coverKey, size.get(filePath).bytes);
   }
 }
 

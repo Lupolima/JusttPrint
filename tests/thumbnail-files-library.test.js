@@ -96,6 +96,51 @@ async function denied(file, fn) {
   }
 }
 
+/** Make reading one file fail with `code` during fn: the file is there, and stat and access still work. */
+async function readFails(file, code, fn) {
+  const readFileSync = fs.readFileSync;
+  fs.readFileSync = (target, ...rest) => {
+    if (target === file) throw Object.assign(new Error(`${code}: cannot read, read '${target}'`), { code });
+    return readFileSync(target, ...rest);
+  };
+  try {
+    return await fn();
+  } finally {
+    fs.readFileSync = readFileSync;
+  }
+}
+
+/** The thumbnail values statements brought over from the database during fn (their lengths), and the SQL prepared. */
+async function fromDatabase(fn) {
+  const lengths = [];
+  const statements = [];
+  const prepare = database.db.prepare;
+  database.db.prepare = function (sql) {
+    const statement = prepare.call(this, sql);
+    statements.push(sql);
+    const get = statement.get;
+    statement.get = (...args) => {
+      const row = get.apply(statement, args);
+      if (row && typeof row.thumbnail === 'string') lengths.push(row.thumbnail.length);
+      return row;
+    };
+    return statement;
+  };
+  try {
+    await fn();
+  } finally {
+    database.db.prepare = prepare;
+  }
+  return { lengths, statements };
+}
+/** How many model files putFirst looked at (it reads each one's thumbnails with this statement). */
+const lookedAt = async (fn) => (await fromDatabase(fn)).statements.filter((sql) => sql === 'SELECT thumbnail FROM models WHERE filePath = ?').length;
+const setFolderCover = (folder, value) =>
+  database.db.prepare("UPDATE model_folders SET cover = 'cover', cover_thumbnail = ? WHERE path = ?").run(value, folder);
+const bytesOf = (url) => Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
+/** A picture type the files never hold: it stays in the database. */
+const AVIF = dataUrl('image/avif', Buffer.alloc(60_000, 7));
+
 test('with the setting off, thumbnails are stored and read exactly as before, and no file is made', async () => {
   setting(null);
   const value = `${PNG}::3d.png::${GIF}`;
@@ -215,9 +260,15 @@ test('folder covers are references too, and come back first after a job replaced
   setStored(second, 'x'.repeat(coverRef.length));
   mf.reapplyAllCovers();
   assert.strictEqual(raw(second), `${coverRef}::${'x'.repeat(coverRef.length)}`);
-  setStored(second, 'z'.repeat(raw(second).length));
+  // Another cover kept as a file has the same length: it is told apart by its name, and put first.
+  const firstBefore = raw(first);
+  const otherRef = files.toFile(JPEG);
+  assert.strictEqual(otherRef.length, coverRef.length);
+  setFolderCover(folder, otherRef);
   mf.reapplyAllCovers();
-  assert.ok(raw(second).startsWith(`${coverRef}::`), 'the same size again: still put first');
+  assert.strictEqual(raw(second), `${otherRef}::${coverRef}::${'x'.repeat(coverRef.length)}`);
+  setFolderCover(folder, coverRef);
+  setStored(first, firstBefore);
   setStored(second, coverRef);
   setting('1');
 
@@ -279,6 +330,143 @@ test('Tidy writes the folder picture from a first picture kept as a file', async
   const pictures = fs.readdirSync(path.join(folder, 'image'));
   assert.strictEqual(pictures.length, 1, pictures.join());
   assert.ok(fs.readFileSync(path.join(folder, 'image', pictures[0])).equals(Buffer.from(PNG.slice(PNG.indexOf(',') + 1), 'base64')));
+});
+
+test('a picture whose read fails (not missing) refuses an edit made without it', async () => {
+  setting('1');
+  const filePath = addModel('');
+  await saveThumbnail(filePath, `${PNG}::${GIF}::${WEBP}`);
+  const before = raw(filePath);
+  const gifFile = files.fileOf(files.namesIn(before)[1]);
+  const refused = (code) => (error) => error.message.includes(`cannot be read (${code}`) && !error.message.includes(tmp);
+  // Only the read fails (a disk error): access() would say the file is readable.
+  await readFails(gifFile, 'EIO', () =>
+    quiet('error', async () => {
+      assert.strictEqual(readThumbnailColumn(filePath), null);
+      await assert.rejects(call('add-thumbnail', filePath, JPEG), refused('EIO'));
+    })
+  );
+  assert.strictEqual(raw(filePath), before);
+  // A folder where the file should be, for real.
+  fs.rmSync(gifFile);
+  fs.mkdirSync(gifFile);
+  try {
+    await quiet('error', async () => {
+      assert.strictEqual(readThumbnailColumn(filePath), null);
+      await assert.rejects(call('add-thumbnail', filePath, JPEG), refused('EISDIR'));
+    });
+    assert.strictEqual(raw(filePath), before);
+  } finally {
+    fs.rmdirSync(gifFile);
+    fs.writeFileSync(gifFile, bytesOf(GIF));
+  }
+});
+
+test('a long list mixing references with pictures that stay in the database keeps its protections', async () => {
+  setting('1');
+  const filePath = addModel('');
+  await saveThumbnail(filePath, `${PNG}::${GIF}::${AVIF}`);
+  const [pngRef, gifRef, kept] = raw(filePath).split('::');
+  assert.strictEqual(kept, AVIF);
+  assert.ok(Buffer.byteLength(raw(filePath)) > files.REF_LIST_MAX_CHARS);
+  const gifFile = files.fileOf(files.namesIn(gifRef)[0]);
+  fs.unlinkSync(gifFile);
+  try {
+    await quiet('warn', () => call('add-thumbnail', filePath, JPEG));
+    assert.ok(raw(filePath) === `${files.refOf(JPEG)}::${pngRef}::${AVIF}::${gifRef}`, 'the missing one is kept');
+    const before = raw(filePath);
+    await readFails(files.fileOf(files.namesIn(pngRef)[0]), 'EACCES', () =>
+      quiet('error', () => assert.rejects(call('add-thumbnail', filePath, WEBP), /cannot be read \(EACCES/))
+    );
+    assert.strictEqual(raw(filePath), before, 'an unreadable one refuses the save');
+  } finally {
+    fs.writeFileSync(gifFile, bytesOf(GIF));
+  }
+  // The grid finds a large first picture kept as a file in such a list too.
+  const gridRow = addModel(`${files.toFile(bigPng(52_000, 4))}::${AVIF}`);
+  assert.ok(grid._internal.missing().some((row) => row.filePath === gridRow));
+});
+
+test('saving over a long list brings it over only when it may hold references', async () => {
+  const long = bigPng(60_000, 5);
+  assert.ok(long.length > files.REF_LIST_MAX_CHARS);
+  const longest = async (filePath) => Math.max(0, ...(await fromDatabase(() => saveThumbnail(filePath, PNG))).lengths);
+  setting('0');
+  assert.ok((await longest(addModel(long))) <= files.REF_LIST_MAX_CHARS, 'setting off: never');
+  assert.ok((await longest(addModel(`${files.toFile(GIF)}::${long}`))) <= files.REF_LIST_MAX_CHARS, 'setting off: never, references or not');
+  setting('1');
+  assert.ok((await longest(addModel(long))) <= files.REF_LIST_MAX_CHARS, 'setting on, no reference in it: no');
+  assert.ok((await longest(addModel(`${files.toFile(GIF)}::${long}`))) > files.REF_LIST_MAX_CHARS, 'setting on, with a reference: yes');
+});
+
+test('covers are checked by size when that still tells: setting off, or a list still in the database', async () => {
+  setting('0');
+  const folder = mf.makeFolder(lib, 'By size');
+  const filePath = addModel(`${GIF}::${files.toFile(PNG)}`, folder);
+  setFolderCover(folder, GIF);
+  mf.reapplyCover(folder);
+  assert.strictEqual(await lookedAt(() => mf.reapplyCover(folder)), 0, 'setting off: an unchanged file is not read');
+  setting('1');
+  assert.strictEqual(await lookedAt(() => mf.reapplyCover(folder)), 1, 'setting on: a list of references is always looked at');
+  assert.strictEqual(raw(filePath), `${GIF}::${files.refOf(PNG)}`);
+
+  // A cover kept as a file over a long list still in the database (moved in either order).
+  const other = mf.makeFolder(lib, 'Cover file');
+  const long = bigPng(60_000, 6);
+  const model = addModel(long, other);
+  const coverRef = files.toFile(PNG);
+  setFolderCover(other, coverRef);
+  mf.reapplyCover(other);
+  assert.strictEqual(raw(model), `${coverRef}::${long}`);
+  assert.strictEqual(await lookedAt(() => mf.reapplyCover(other)), 0, 'unchanged: not read again');
+  const otherRef = files.toFile(JPEG);
+  setFolderCover(other, otherRef);
+  mf.reapplyCover(other);
+  assert.strictEqual(raw(model), `${otherRef}::${coverRef}::${long}`, 'a new cover of the same length is seen');
+});
+
+test('a new cover takes the old one out of the lists, whatever form each is in', async () => {
+  setting('1');
+  const folder = mf.makeFolder(lib, 'Recovered');
+  const filePath = addModel(`${files.toFile(GIF)}::${files.toFile(WEBP)}`, folder);
+  // The old cover still in the database, its picture a file in the list.
+  setFolderCover(folder, GIF);
+  fs.mkdirSync(path.join(folder, 'image'), { recursive: true });
+  fs.writeFileSync(path.join(folder, 'image', 'cover.png'), bytesOf(PNG));
+  await mf.setCover(folder, 'cover.png', { resize: async () => null });
+  assert.strictEqual(raw(filePath), `${files.refOf(PNG)}::${files.refOf(WEBP)}`);
+});
+
+test('a picture that cannot be read does not stop the grid, a model page or Tidy', async () => {
+  setting('1');
+  const blocked = bigPng(52_000, 7);
+  const fine = bigPng(52_000, 8);
+  const blockedFile = files.fileOf(files.namesIn(files.toFile(blocked))[0]);
+  addModel(files.toFile(blocked));
+  const fineModel = addModel(files.toFile(fine));
+  const resized = [];
+  await readFails(blockedFile, 'EACCES', () => quiet('debug', () => grid.run({ resize: async (image) => (resized.push(image), { dataUrl: GIF }) })));
+  assert.ok(resized.includes(fine) && !resized.includes(blocked));
+  assert.strictEqual(grid.copyFor(fineModel).dataUrl, GIF);
+
+  const folder = mf.makeFolder(lib, 'Unreadable cover');
+  const own = addModel(`${files.toFile(GIF)}::${files.toFile(WEBP)}`, folder);
+  setFolderCover(folder, files.refOf(GIF));
+  assert.deepStrictEqual(mf.ownPictures(own, `${GIF}::${WEBP}`), [WEBP]);
+  await readFails(files.fileOf(files.namesIn(files.refOf(GIF))[0]), 'EACCES', () => {
+    assert.deepStrictEqual(mf.ownPictures(own, `${GIF}::${WEBP}`), [GIF, WEBP], 'the cover unreadable: nothing taken out');
+  });
+
+  const roots = [path.join(tmp, 'tidy-unreadable')];
+  addModel(`${files.toFile(blocked)}::${files.toFile(PNG)}`, roots[0]);
+  let result;
+  await readFails(blockedFile, 'EACCES', () =>
+    quiet('warn', async () => {
+      result = await tidy.apply({ under: roots[0], roots, covers: true });
+    })
+  );
+  assert.deepStrictEqual(result.failed, [], 'the files were moved: not a failure');
+  assert.strictEqual(result.folders.length, 1);
 });
 
 (async () => {

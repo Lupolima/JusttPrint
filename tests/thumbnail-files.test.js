@@ -408,14 +408,39 @@ test('saving over a list keeps the references whose file is missing', async () =
   assert.ok(!files.toStored(edited, { force: true, dir, previous }).includes(webpRef));
   assert.strictEqual(files.toStored(`${PNG}::${GIF}`, { dir, previous }), `${PNG}::${GIF}`, 'the missing picture added again (setting off) is not kept twice');
 
+  // A file that is there but whose read fails (access() would still say it is readable): the save
+  // is refused, and the message names neither the folder nor the file's path (it reaches the browser).
   const pngFile = files.fileOf(files.namesIn(pngRef)[0], dir);
-  await spyOnFs(['accessSync'], (real) => {
-    fs.accessSync = (file, ...rest) => {
-      if (file === pngFile) throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
-      return real.accessSync(file, ...rest);
-    };
-    assert.throws(() => files.toStored(WEBP, { dir, previous }), /pictures cannot be read.*not saved/, 'a file there but unreadable refuses the save');
+  for (const code of ['EACCES', 'EIO', 'EMFILE']) {
+    await spyOnFs(['readFileSync'], (real) => {
+      fs.readFileSync = (file, ...rest) => {
+        if (file === pngFile) throw Object.assign(new Error(`${code}: failed, read '${file}'`), { code });
+        return real.readFileSync(file, ...rest);
+      };
+      assert.throws(
+        () => files.toStored(WEBP, { dir, previous }),
+        (error) => /pictures cannot be read.*not saved/.test(error.message) && error.message.includes(code) && !error.message.includes(dir),
+        code
+      );
+    });
+  }
+});
+
+test('only the pictures a save leaves out are read; a folder in place of one refuses the save', async () => {
+  const dir = freshDir();
+  const previous = files.toStored(`${PNG}::${GIF}::${WEBP}`, { force: true, dir });
+  const [pngRef, gifRef, webpRef] = previous.split('::');
+  const read = [];
+  await spyOnFs(['readFileSync'], (real) => {
+    fs.readFileSync = (file, ...rest) => (read.push(path.basename(String(file))), real.readFileSync(file, ...rest));
+    assert.strictEqual(files.toStored(`${pngRef}::${gifRef}::${JPEG}`, { force: true, dir, previous }), `${pngRef}::${gifRef}::${refFor(JPEG, 'jpg')}`);
   });
+  assert.deepStrictEqual(read, files.namesIn(webpRef), 'the one left out, read and found: really deleted');
+  const gifFile = files.fileOf(files.namesIn(gifRef)[0], dir);
+  fs.rmSync(gifFile);
+  fs.mkdirSync(gifFile);
+  assert.throws(() => files.toStored(PNG, { force: true, dir, previous }), /pictures cannot be read \(EISDIR/);
+  assert.strictEqual(files.toStored(`${gifRef}::${PNG}`, { force: true, dir, previous }), `${gifRef}::${pngRef}`, 'kept: not read');
 });
 
 test('missing files are listed up to a limit, then once for the rest', () => {
@@ -443,6 +468,33 @@ test('the same picture is recognised as a reference or as a data URL', () => {
   assert.strictEqual(files.expandFirst('', { dir }), null);
   assert.strictEqual(files.expandFirst(`3d.png::${ref}`, { dir }), '3d.png');
   assert.strictEqual(files.expandFirst(`${ref}::3d.png`, { dir }), PNG);
+});
+
+test('one picture compared with many answers as samePicture does, hashing it once', async () => {
+  const dir = freshDir();
+  const ref = files.toStored(PNG, { force: true, dir });
+  const gifRef = files.toStored(GIF, { force: true, dir });
+  const parts = [PNG, ref, GIF, gifRef, WEBP, refFor(WEBP, 'webp'), '3d.png', '', null, undefined, 'thumbfile:../x.png', 'data:image/avif;base64,AAAA'];
+  for (const target of [PNG, ref, GIF, gifRef, refFor(JPEG, 'jpg'), 'data:image/avif;base64,AAAA', '3d.png', '', null]) {
+    const same = files.samePictureAs(target, { dir });
+    for (const part of parts)
+      assert.strictEqual(same(part), files.samePicture(target, part), `${String(target).slice(0, 24)} with ${String(part).slice(0, 24)}`);
+  }
+  let hashed = 0;
+  const createHash = crypto.createHash;
+  crypto.createHash = (...args) => (hashed++, createHash(...args));
+  try {
+    const isPng = files.samePictureAs(PNG, { dir });
+    for (let i = 0; i < 5; i++) assert.strictEqual(isPng(i % 2 ? ref : gifRef), i % 2 === 1);
+    assert.strictEqual(hashed, 1, 'a data URL compared with references: hashed once');
+    hashed = 0;
+    const isRef = files.samePictureAs(ref, { dir });
+    for (let i = 0; i < 5; i++) assert.strictEqual(isRef(i % 2 ? GIF : WEBP), false);
+    assert.strictEqual(hashed, 0, 'a reference compared with data URLs of another length: none hashed');
+    assert.strictEqual(isRef(PNG), true);
+  } finally {
+    crypto.createHash = createHash;
+  }
 });
 
 (async () => {

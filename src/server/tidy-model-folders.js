@@ -235,7 +235,15 @@ async function apply({ under = null, only = null, covers = false, roots = null }
       }
       if (covers && !modelFolders.getMedia(target).image.length) {
         const row = database.db.prepare('SELECT thumbnail FROM models WHERE filePath = ?').get(path.join(target, path.basename(group.files[0])));
-        const first = row && row.thumbnail ? require('../core/thumbnail-files').expandFirst(String(row.thumbnail)) : null;
+        /** @type {string | null} */
+        let first = null;
+        try {
+          first = row && row.thumbnail ? require('../core/thumbnail-files').expandFirst(String(row.thumbnail)) : null;
+        } catch (error) {
+          // A picture kept as a file that cannot be read: the files are moved already, so the model
+          // is not a failure; it only gets no folder picture from it.
+          console.warn(`[Tidy] ${group.name}: ${error.message}`);
+        }
         if (first) writeDataUrl(first, path.join(target, 'image'), 'cover');
       }
       await modelFolders.coverIfNone(target).catch(() => {});

@@ -145,20 +145,32 @@ function toFile(dataUrlPart, { dir = filesDir(), durable = true } = {}) {
 }
 
 /**
- * References of the previous value whose file is missing (the screen never saw them). Any other
- * error means the whole list could not be read, so what is being saved was made without it: refused.
+ * The references of the previous value that `stored` leaves out and whose file is missing (the
+ * screen never saw them). Each one left out is read as expand() reads it: any other error
+ * (permissions, a failing disk, a folder in its place) means the list the edit was made from could
+ * not be read, so the save is refused. References that stay are not read.
  */
-function unreadableRefs(previous, dir) {
+function missingRefs(previous, stored, dir) {
   if (typeof previous !== 'string' || !previous.includes(PREFIX)) return [];
+  const parts = stored.split('::');
+  const present = new Set(parts);
+  let left = [...new Set(previous.split('::'))].filter((part) => isRef(part) && !present.has(part));
+  // The same picture sent again as a data URL (setting off) is not left out either.
+  if (left.length && stored.includes('data:')) {
+    const asRefs = new Set(parts.map(refOf));
+    left = left.filter((ref) => !asRefs.has(ref));
+  }
   const at = dir || filesDir();
-  return previous.split('::').filter((part) => {
-    if (!isRef(part)) return false;
+  return left.filter((ref) => {
+    const name = ref.slice(PREFIX.length);
     try {
-      fs.accessSync(fileOf(part.slice(PREFIX.length), at), fs.constants.R_OK);
+      fs.readFileSync(fileOf(name, at));
       return false;
     } catch (error) {
-      if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') return true;
-      throw new Error(`The model's pictures cannot be read (${error.message}); not saved, so none is lost`, { cause: error });
+      const code = /** @type {NodeJS.ErrnoException} */ (error).code;
+      if (code === 'ENOENT') return true;
+      // The code and the file name only: the message reaches the browser, a path does not belong there.
+      throw new Error(`The model's pictures cannot be read (${code || 'read error'}, ${name}); not saved, so none is lost`, { cause: error });
     }
   });
 }
@@ -167,7 +179,8 @@ function unreadableRefs(previous, dir) {
  * The value to store for a thumbnail list: its pictures become references when the setting is on
  * (or force). With `previous` (the value being replaced), references whose file is missing are
  * kept at the end: reading leaves them out, so an edit of what the screen showed must not lose them;
- * a file that is there but cannot be read refuses the save. null (clearing the pictures) stays null.
+ * one left out whose file is there but cannot be read refuses the save. null (clearing the pictures)
+ * stays null.
  * @param {string | null | undefined} value
  * @param {{ force?: boolean, dir?: string, durable?: boolean, previous?: string | null }} [options]
  * @returns {string | null | undefined}
@@ -183,13 +196,9 @@ function toStored(value, { force = false, dir, durable, previous } = {}) {
       .map((part) => toFile(part, { dir: at, durable }))
       .join('::');
   }
-  const kept = unreadableRefs(previous, dir);
+  const kept = missingRefs(previous, stored, dir);
   if (!kept.length) return stored;
-  // The same picture sent again as a data URL (setting off) is not kept twice either.
-  const present = new Set(stored.split('::').map((part) => refOf(part) || part));
-  const added = [...new Set(kept)].filter((ref) => !present.has(ref));
-  if (!added.length) return stored;
-  return [stored, ...added].filter(Boolean).join('::');
+  return [stored, ...kept].filter(Boolean).join('::');
 }
 
 /**
@@ -302,6 +311,34 @@ function samePicture(a, b) {
   return left !== null && left === nameOf(b);
 }
 
+/**
+ * samePicture(target, part) for many parts, with what depends only on `target` done once: a folder's
+ * cover is compared with every picture of every file in the folder, and comparing a reference with a
+ * data URL decodes and hashes the data URL (minutes for a large library on a Raspberry Pi, with the
+ * server waiting, when each comparison did it again).
+ * @param {unknown} target
+ * @param {{ dir?: string }} [options]
+ * @returns {(part: unknown) => boolean}
+ */
+function samePictureAs(target, { dir } = {}) {
+  if (typeof target !== 'string') return (part) => part === target;
+  if (!isRef(target)) {
+    /** @type {string | null | undefined} */
+    let ref; // Hashed when the first reference comes.
+    return (part) => part === target || (isRef(part) && (ref === undefined ? (ref = refOf(target)) : ref) === part);
+  }
+  // A data URL of this picture is as long as its file tells (stat, nothing read): others are not hashed.
+  const name = target.slice(PREFIX.length);
+  let length = -1;
+  try {
+    length = `data:${TYPES[name.slice(65)]};base64,`.length + 4 * Math.ceil(fs.statSync(fileOf(name, dir || filesDir())).size / 3);
+  } catch (_) {
+    /* not known: every data URL is hashed */
+  }
+  return (part) =>
+    part === target || (typeof part === 'string' && part.startsWith('data:') && (length < 0 || part.length === length) && refOf(part) === target);
+}
+
 module.exports = {
   FILE_LIST_MAX_CHARS,
   PREFIX,
@@ -317,6 +354,7 @@ module.exports = {
   namesIn,
   refOf,
   samePicture,
+  samePictureAs,
   toFile,
   toStored
 };
