@@ -13,6 +13,7 @@
 
 const database = require('../core/database');
 const thumbnailWorker = require('./thumbnail-worker');
+const thumbnailFiles = require('../core/thumbnail-files');
 
 const MAX_DIMENSION = 512;
 const QUALITY = 0.85;
@@ -46,6 +47,16 @@ function table() {
   return db;
 }
 
+/** The first stored image when it is a data URL, else null (a picture kept as a file is read). */
+function firstStored(thumbnail) {
+  try {
+    return firstImage(thumbnailFiles.expandFirst(thumbnail));
+  } catch (error) {
+    console.debug(`[Grid thumbnails] ${error.message}`);
+    return null;
+  }
+}
+
 /** The first stored image when it is a data URL, else null. */
 function firstImage(thumbnail) {
   if (typeof thumbnail !== 'string' || !thumbnail.startsWith('data:image')) return null;
@@ -76,12 +87,28 @@ const MISSING_IDS_SQL = 'SELECT m.id FROM models m WHERE NOT EXISTS (SELECT 1 FR
 function missing() {
   const db = table();
   const large = db.prepare("SELECT filePath FROM models WHERE id = ? AND octet_length(thumbnail) > ? AND thumbnail LIKE 'data:image%'");
+  // A first picture kept as a file: its size from the file, which is not read.
+  const asFile = thumbnailFiles.enabled()
+    ? db.prepare(
+        `SELECT filePath, thumbnail FROM models WHERE id = ? AND octet_length(thumbnail) <= ${thumbnailFiles.REF_LIST_MAX_CHARS} AND thumbnail LIKE 'thumbfile:%'`
+      )
+    : null;
   const found = [];
   for (const { id } of db.prepare(MISSING_IDS_SQL).all()) {
-    const row = large.get(id, SMALL_ENOUGH_CHARS);
+    const row = large.get(id, SMALL_ENOUGH_CHARS) || (asFile && firstFileIsLarge(asFile.get(id)));
     if (row) found.push({ id, filePath: row.filePath });
   }
   return found;
+}
+
+function firstFileIsLarge(row) {
+  if (!row) return null;
+  const end = row.thumbnail.indexOf('::');
+  try {
+    return thumbnailFiles.expandedLength(end === -1 ? row.thumbnail : row.thumbnail.slice(0, end)) > SMALL_ENOUGH_CHARS ? row : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 /**
@@ -119,7 +146,7 @@ async function run({ resize } = {}) {
     for (const row of missing()) {
       if (db !== database.db) break; // The database was replaced (restore).
       const current = read.get(row.id);
-      const image = current ? firstImage(current.thumbnail) : null;
+      const image = current ? firstStored(current.thumbnail) : null;
       if (!image || !needsCopy(image) || image.length > MAX_SOURCE_CHARS) {
         if (image) save.run(row.id, null, image.length, new Date().toISOString());
         continue;
@@ -138,7 +165,7 @@ async function run({ resize } = {}) {
       }
       // Only when the thumbnails did not change while the copy was being made.
       const after = read.get(row.id);
-      if (!after || firstImage(after.thumbnail) !== image) continue;
+      if (!after || firstStored(after.thumbnail) !== image) continue;
       save.run(row.id, copy, image.length, new Date().toISOString());
       if (copy) made++;
     }

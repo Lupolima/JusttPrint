@@ -2,6 +2,7 @@
 
 const database = require('./database');
 const { parseThumbnails } = require('./thumbnails');
+const thumbnailFiles = require('./thumbnail-files');
 
 function addThumbnailToModel(thumbnailString, newThumbnail) {
   if (!newThumbnail) return thumbnailString;
@@ -24,7 +25,15 @@ function setDefaultThumbnailIndex(thumbnailString, index) {
 
 async function saveThumbnail(filePath, thumbnail) {
   try {
-    database.db.prepare('UPDATE models SET thumbnail = ? WHERE filePath = ?').run(thumbnail, filePath);
+    // As files when that is on; a list of references (small) is passed so none is lost (src/core/thumbnail-files.js).
+    const previous = database.db
+      .prepare(
+        `SELECT CASE WHEN octet_length(thumbnail) <= ${thumbnailFiles.REF_LIST_MAX_CHARS} THEN thumbnail END AS thumbnail FROM models WHERE filePath = ?`
+      )
+      .get(filePath);
+    database.db
+      .prepare('UPDATE models SET thumbnail = ? WHERE filePath = ?')
+      .run(thumbnailFiles.toStored(thumbnail, { previous: previous?.thumbnail }), filePath);
     return true;
   } catch (error) {
     console.error('Error saving thumbnail:', error);

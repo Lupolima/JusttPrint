@@ -351,7 +351,8 @@ function putFirst(filePath, image, previous) {
   const { parseThumbnails } = require('../core/thumbnails');
   const row = database.db.prepare('SELECT thumbnail FROM models WHERE filePath = ?').get(filePath);
   const current = (row && row.thumbnail) || '';
-  const list = parseThumbnails(current).filter((thumb) => thumb !== image && (!previous || thumb !== previous));
+  const { samePicture } = require('../core/thumbnail-files');
+  const list = parseThumbnails(current).filter((thumb) => !samePicture(thumb, image) && (!previous || !samePicture(thumb, previous)));
   const next = image ? [image, ...list].join('::') : list.join('::');
   // Unchanged (the cover is already first): no write. reapplyAllCovers runs after every thumbnail
   // job, and rewriting every file of every folder with a cover each time took most of the
@@ -376,6 +377,7 @@ async function setCover(dir, name, deps = {}) {
     if (!fs.existsSync(filePath)) throw new Error(`No picture named ${name}`);
     image = await coverImage(filePath, deps);
     if (!image) throw new Error(`${name} cannot be a cover: browsers do not show ${path.extname(name)} pictures in the library`);
+    image = /** @type {string} */ (require('../core/thumbnail-files').toStored(image));
   }
   const files = modelFiles(folder);
   for (const filePath of files) putFirst(filePath, image, before && before.cover_thumbnail);
@@ -403,14 +405,26 @@ function reapplyCover(dir) {
   // Reading every file's thumbnails took ~50 s and 4 GB on a Raspberry Pi after every thumbnail job,
   // with the whole server waiting.
   const size = db.prepare('SELECT octet_length(thumbnail) AS bytes FROM models WHERE filePath = ?');
+  // Pictures kept as files are references of the same length: a changed list keeps its size, so
+  // the sizes say nothing. Such values are small (only those are looked at), and putFirst writes
+  // nothing when nothing changed.
+  const thumbnailFiles = require('../core/thumbnail-files');
+  const small = (column) => `octet_length(${column}) <= ${thumbnailFiles.REF_LIST_MAX_CHARS}`;
+  const coverAsFile = !!db
+    .prepare(`SELECT 1 FROM model_folders WHERE path = ? AND ${small('cover_thumbnail')} AND cover_thumbnail LIKE 'thumbfile:%'`)
+    .get(folder);
+  const asFile = thumbnailFiles.enabled()
+    ? db.prepare(`SELECT 1 FROM models WHERE filePath = ? AND ${small('thumbnail')} AND instr(thumbnail, 'thumbfile:') > 0`)
+    : null;
   const checked = db.prepare('SELECT 1 FROM cover_checked WHERE filePath = ? AND cover_bytes = ? AND thumb_bytes IS ?');
   const remember = db.prepare('INSERT OR REPLACE INTO cover_checked (filePath, cover_bytes, thumb_bytes) VALUES (?, ?, ?)');
   let cover = null;
   for (const filePath of modelFiles(folder)) {
-    if (checked.get(filePath, row.bytes, size.get(filePath).bytes)) continue;
+    const bySize = !coverAsFile && !(asFile && asFile.get(filePath));
+    if (bySize && checked.get(filePath, row.bytes, size.get(filePath).bytes)) continue;
     if (cover === null) cover = db.prepare('SELECT cover_thumbnail FROM model_folders WHERE path = ?').get(folder).cover_thumbnail;
     putFirst(filePath, cover, null);
-    remember.run(filePath, row.bytes, size.get(filePath).bytes);
+    if (bySize) remember.run(filePath, row.bytes, size.get(filePath).bytes);
   }
 }
 
@@ -752,7 +766,13 @@ function ownPictures(filePath, thumbnail) {
   const list = parseThumbnails(String(thumbnail || ''));
   const folder = folderOfFile(filePath);
   const row = folder ? table().prepare('SELECT cover_thumbnail FROM model_folders WHERE path = ?').get(folder) : null;
-  return row && row.cover_thumbnail ? list.filter((image) => image !== row.cover_thumbnail) : list;
+  let cover = row && row.cover_thumbnail;
+  try {
+    cover = require('../core/thumbnail-files').expand(cover);
+  } catch (_) {
+    /* the cover's file cannot be read: nothing is taken out */
+  }
+  return cover ? list.filter((image) => image !== cover) : list;
 }
 
 /**

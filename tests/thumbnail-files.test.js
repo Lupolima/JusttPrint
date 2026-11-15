@@ -391,7 +391,7 @@ test('a missing file drops out of the list with one warning; other errors are th
   });
 });
 
-test('saving over a list keeps the references whose file could not be read', async () => {
+test('saving over a list keeps the references whose file is missing', async () => {
   const dir = freshDir();
   const previous = files.toStored(`${PNG}::${GIF}::${WEBP}`, { force: true, dir });
   const [pngRef, gifRef, webpRef] = previous.split('::');
@@ -414,7 +414,7 @@ test('saving over a list keeps the references whose file could not be read', asy
       if (file === pngFile) throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
       return real.accessSync(file, ...rest);
     };
-    assert.strictEqual(files.toStored(WEBP, { dir, previous }), `${WEBP}::${pngRef}::${gifRef}`, 'an unreadable file is kept as well');
+    assert.throws(() => files.toStored(WEBP, { dir, previous }), /pictures cannot be read.*not saved/, 'a file there but unreadable refuses the save');
   });
 });
 

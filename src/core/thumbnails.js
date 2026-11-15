@@ -1,6 +1,7 @@
 'use strict';
 
 const database = require('./database');
+const thumbnailFiles = require('./thumbnail-files');
 
 /**
  * Thumbnails are stored as they come (the grid gets small copies of large ones, see
@@ -24,7 +25,9 @@ function readThumbnailColumn(filePath, { allowOversized = false } = {}) {
   }
   try {
     const row = database.db.prepare('SELECT thumbnail FROM models WHERE filePath = ?').get(filePath);
-    return row?.thumbnail ?? null;
+    // Pictures kept as files (src/core/thumbnail-files.js) are read back as the data URLs they were.
+    if (!allowOversized && thumbnailFiles.expandedLength(row?.thumbnail) > thumbnailFiles.FILE_LIST_MAX_CHARS) return null;
+    return thumbnailFiles.expand(row?.thumbnail ?? null) ?? null;
   } catch (error) {
     console.error(`Failed to read thumbnail for ${filePath}:`, error);
     return null;

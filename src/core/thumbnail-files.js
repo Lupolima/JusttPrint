@@ -29,6 +29,11 @@ const NAME = /^[0-9a-f]{64}\.(png|jpg|webp|gif)$/;
  * does not apply to it; this one stops a runaway value (the same as HARD_MAX_CHARS).
  */
 const FILE_LIST_MAX_CHARS = 64_000_000;
+/**
+ * A list of references is small (80 characters a picture): stored values up to this length are
+ * read where references matter (saving over a list, covers, the grid), larger ones never.
+ */
+const REF_LIST_MAX_CHARS = 64_000;
 
 /** Missing files already reported (one warning each, up to a limit). */
 const warned = new Set();
@@ -139,7 +144,10 @@ function toFile(dataUrlPart, { dir = filesDir(), durable = true } = {}) {
   return PREFIX + parsed.name;
 }
 
-/** References of the previous value whose file cannot be read (the screen never saw them). */
+/**
+ * References of the previous value whose file is missing (the screen never saw them). Any other
+ * error means the whole list could not be read, so what is being saved was made without it: refused.
+ */
 function unreadableRefs(previous, dir) {
   if (typeof previous !== 'string' || !previous.includes(PREFIX)) return [];
   const at = dir || filesDir();
@@ -148,17 +156,18 @@ function unreadableRefs(previous, dir) {
     try {
       fs.accessSync(fileOf(part.slice(PREFIX.length), at), fs.constants.R_OK);
       return false;
-    } catch (_) {
-      return true;
+    } catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') return true;
+      throw new Error(`The model's pictures cannot be read (${error.message}); not saved, so none is lost`, { cause: error });
     }
   });
 }
 
 /**
  * The value to store for a thumbnail list: its pictures become references when the setting is on
- * (or force). With `previous` (the value being replaced), references whose file could not be read
- * are kept at the end: reading leaves them out, so an edit of what the screen showed must not lose
- * them. null (clearing the pictures) stays null.
+ * (or force). With `previous` (the value being replaced), references whose file is missing are
+ * kept at the end: reading leaves them out, so an edit of what the screen showed must not lose them;
+ * a file that is there but cannot be read refuses the save. null (clearing the pictures) stays null.
  * @param {string | null | undefined} value
  * @param {{ force?: boolean, dir?: string, durable?: boolean, previous?: string | null }} [options]
  * @returns {string | null | undefined}
@@ -296,6 +305,7 @@ function samePicture(a, b) {
 module.exports = {
   FILE_LIST_MAX_CHARS,
   PREFIX,
+  REF_LIST_MAX_CHARS,
   TYPES,
   enabled,
   expand,
