@@ -56,6 +56,7 @@ function closeDatabaseOnQuit() {
   require('./failure-detection').stop();
   require('./bambu-camera').stop();
   require('./oversized-thumbnails').stop();
+  require('./thumbnail-files-job').stop();
   downloadFiles.stop();
   stopWatching();
   thumbnailWorker.stop();
@@ -210,6 +211,7 @@ async function start() {
   purgeOversizedThumbnails();
   require('./oversized-thumbnails').start();
   gridThumbnails.scheduleAtStartup();
+  require('./thumbnail-files-job').start();
   // A new category list (an update): every model is sorted into it once, with what is free.
   setTimeout(() => {
     require('../core/categories').ensureTables();
