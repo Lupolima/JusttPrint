@@ -1,0 +1,312 @@
+'use strict';
+
+/**
+ * Model pictures kept as files next to the database instead of inside it (opt-in: setting
+ * thumbnailFiles, or JUSTTPRINT_THUMBNAIL_FILES=true). The thumbnail column then holds a short
+ * reference, `thumbfile:<sha256 of the bytes>.<ext>`, in place of each `data:image/...;base64,`
+ * picture; a list is still separated by `::` and may mix references, data URLs and `3d.png`.
+ * Files live in `photos/model/<first 2 hex>/` next to the database (like the spool and print photos
+ * of src/server/photos.js) and are named by their content, so a picture used by several models is
+ * one file and a file never changes. Reading a reference gives back the stored text byte for byte,
+ * so the screens and the API still get data URLs. References are read whether the setting is on or
+ * not; the setting only decides where new pictures go.
+ */
+
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { getDatabasePath } = require('./db-path');
+const { getSettingValueOr } = require('./settings');
+
+const PREFIX = 'thumbfile:';
+/** Extension → the type in the data URL it came from. */
+const TYPES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+const EXT_OF_TYPE = Object.fromEntries(Object.entries(TYPES).map(([ext, type]) => [type, ext]));
+/** Only names we make: anything else after the prefix is plain text, never a path. */
+const NAME = /^[0-9a-f]{64}\.(png|jpg|webp|gif)$/;
+/**
+ * A list kept in files is not read through SQLite, so the 8M crash guard of src/core/thumbnails.js
+ * does not apply to it; this one stops a runaway value (the same as HARD_MAX_CHARS).
+ */
+const FILE_LIST_MAX_CHARS = 64_000_000;
+
+/** Missing files already reported (one warning each, up to a limit). */
+const warned = new Set();
+const WARN_LIMIT = 1000;
+let overflowed = false;
+
+/** Whether new pictures are kept as files. Read on every call: a restore replaces the database. */
+function enabled() {
+  return getSettingValueOr('thumbnailFiles', '0') === '1';
+}
+
+/** @param {string} [dbPath] */
+function filesDir(dbPath = getDatabasePath()) {
+  return path.join(path.dirname(dbPath), 'photos', 'model');
+}
+
+/**
+ * @param {string} name `<sha256>.<ext>`
+ * @param {string} [dir]
+ */
+function fileOf(name, dir = filesDir()) {
+  if (!NAME.test(name)) throw new Error('not a picture file name');
+  return path.join(dir, name.slice(0, 2), name);
+}
+
+/** @param {unknown} part */
+function isRef(part) {
+  return typeof part === 'string' && part.startsWith(PREFIX) && NAME.test(part.slice(PREFIX.length));
+}
+
+/** The bytes and file name of a data URL that comes back the same from a file, or null. */
+function parse(part) {
+  if (typeof part !== 'string' || !part.startsWith('data:')) return null;
+  const comma = part.indexOf(',');
+  const header = comma < 0 ? '' : part.slice(5, comma);
+  if (!header.endsWith(';base64')) return null;
+  const ext = EXT_OF_TYPE[header.slice(0, -';base64'.length)];
+  if (!ext) return null;
+  const base64 = part.slice(comma + 1);
+  const buffer = Buffer.from(base64, 'base64');
+  if (!buffer.length || buffer.toString('base64') !== base64) return null;
+  return { buffer, name: `${crypto.createHash('sha256').update(buffer).digest('hex')}.${ext}` };
+}
+
+/** The reference a data URL would get (nothing is written), or null when it stays in the database. */
+function refOf(dataUrlPart) {
+  const parsed = parse(dataUrlPart);
+  return parsed ? PREFIX + parsed.name : null;
+}
+
+/** Write a file under a temporary name, flush it (durable) and rename it into place. */
+function writeFile(file, buffer, durable) {
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true });
+  const temporary = path.join(dir, `.${path.basename(file)}.${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`);
+  try {
+    const fd = fs.openSync(temporary, 'w');
+    try {
+      // A write may take only part of the buffer (a disk nearly full): go on until all of it is written.
+      for (let done = 0; done < buffer.length;) {
+        const written = fs.writeSync(fd, buffer, done, buffer.length - done);
+        if (written <= 0) throw Object.assign(new Error(`could not write ${path.basename(file)}`), { code: 'EIO' });
+        done += written;
+      }
+      if (durable) fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temporary, file);
+  } catch (error) {
+    fs.rmSync(temporary, { force: true });
+    throw error;
+  }
+  if (durable) {
+    // The new name, too (not possible on every system).
+    try {
+      const fd = fs.openSync(dir, 'r');
+      try {
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+    } catch (_) {
+      /* ignore */
+    }
+  }
+}
+
+/**
+ * Keep one picture as a file (unless it is there already) and answer its reference; a part that
+ * stays in the database is answered as it is. The file is on disk before anything points at it.
+ * @param {string} dataUrlPart
+ * @param {{ dir?: string, durable?: boolean }} [options] durable: false when the caller flushes later.
+ */
+function toFile(dataUrlPart, { dir = filesDir(), durable = true } = {}) {
+  const parsed = parse(dataUrlPart);
+  if (!parsed) return dataUrlPart;
+  const file = fileOf(parsed.name, dir);
+  let size = -1;
+  try {
+    size = fs.statSync(file).size;
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
+  }
+  // Same name, same bytes: a file cut short (a power cut) is written again. The app (durable) also
+  // compares the bytes; a bulk move (durable: false) relies on the size and verifies the hashes after.
+  if (size !== parsed.buffer.length || (durable && !fs.readFileSync(file).equals(parsed.buffer))) writeFile(file, parsed.buffer, durable);
+  return PREFIX + parsed.name;
+}
+
+/** References of the previous value whose file cannot be read (the screen never saw them). */
+function unreadableRefs(previous, dir) {
+  if (typeof previous !== 'string' || !previous.includes(PREFIX)) return [];
+  const at = dir || filesDir();
+  return previous.split('::').filter((part) => {
+    if (!isRef(part)) return false;
+    try {
+      fs.accessSync(fileOf(part.slice(PREFIX.length), at), fs.constants.R_OK);
+      return false;
+    } catch (_) {
+      return true;
+    }
+  });
+}
+
+/**
+ * The value to store for a thumbnail list: its pictures become references when the setting is on
+ * (or force). With `previous` (the value being replaced), references whose file could not be read
+ * are kept at the end: reading leaves them out, so an edit of what the screen showed must not lose
+ * them. null (clearing the pictures) stays null.
+ * @param {string | null | undefined} value
+ * @param {{ force?: boolean, dir?: string, durable?: boolean, previous?: string | null }} [options]
+ * @returns {string | null | undefined}
+ */
+function toStored(value, { force = false, dir, durable, previous } = {}) {
+  if (typeof value !== 'string') return value;
+  /** @type {string} */
+  let stored = value;
+  if (value.includes('data:') && (force || enabled())) {
+    const at = dir || filesDir();
+    stored = value
+      .split('::')
+      .map((part) => toFile(part, { dir: at, durable }))
+      .join('::');
+  }
+  const kept = unreadableRefs(previous, dir);
+  if (!kept.length) return stored;
+  // The same picture sent again as a data URL (setting off) is not kept twice either.
+  const present = new Set(stored.split('::').map((part) => refOf(part) || part));
+  const added = [...new Set(kept)].filter((ref) => !present.has(ref));
+  if (!added.length) return stored;
+  return [stored, ...added].filter(Boolean).join('::');
+}
+
+/**
+ * The data URL of one reference, or null when its file is missing (warned once). Any other error
+ * (permissions, a failing disk) is thrown, as a failed database read would be.
+ */
+function readRef(part, dir) {
+  const name = part.slice(PREFIX.length);
+  const file = fileOf(name, dir);
+  try {
+    return `data:${TYPES[name.slice(65)]};base64,${fs.readFileSync(file).toString('base64')}`;
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
+    if (warned.has(file)) return null;
+    if (warned.size < WARN_LIMIT) {
+      warned.add(file);
+      console.warn(`[Thumbnail files] missing ${name}`);
+    } else if (!overflowed) {
+      overflowed = true;
+      console.warn(`[Thumbnail files] more than ${WARN_LIMIT} files are missing; the others are not listed`);
+    }
+    return null;
+  }
+}
+
+/**
+ * The value with every reference read back from its file (missing files are left out).
+ * @param {string | null | undefined} value
+ * @param {{ dir?: string }} [options]
+ * @returns {string | null | undefined}
+ */
+function expand(value, { dir } = {}) {
+  if (typeof value !== 'string' || !value.includes(PREFIX)) return value;
+  const at = dir || filesDir();
+  const parts = [];
+  for (const part of value.split('::')) {
+    if (!isRef(part)) parts.push(part);
+    else {
+      const read = readRef(part, at);
+      if (read !== null) parts.push(read);
+    }
+  }
+  return parts.join('::');
+}
+
+/**
+ * The first picture of the list as expand() would give it, reading only that file; null when none.
+ * @param {string | null | undefined} value
+ * @param {{ dir?: string }} [options]
+ */
+function expandFirst(value, { dir } = {}) {
+  if (typeof value !== 'string' || !value) return null;
+  if (!value.includes(PREFIX)) {
+    const end = value.indexOf('::');
+    return end < 0 ? value : value.slice(0, end);
+  }
+  const at = dir || filesDir();
+  for (const part of value.split('::')) {
+    if (!isRef(part)) return part;
+    const read = readRef(part, at);
+    if (read !== null) return read;
+  }
+  return null;
+}
+
+/**
+ * The length expand() would answer, from the sizes of the files (none is read).
+ * @param {string | null | undefined} value
+ * @param {{ dir?: string }} [options]
+ */
+function expandedLength(value, { dir } = {}) {
+  if (typeof value !== 'string') return 0;
+  if (!value.includes(PREFIX)) return value.length;
+  const at = dir || filesDir();
+  let total = 0;
+  let count = 0;
+  for (const part of value.split('::')) {
+    let length = part.length;
+    if (isRef(part)) {
+      const name = part.slice(PREFIX.length);
+      try {
+        const size = fs.statSync(fileOf(name, at)).size;
+        length = `data:${TYPES[name.slice(65)]};base64,`.length + 4 * Math.ceil(size / 3);
+      } catch (error) {
+        if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
+        continue;
+      }
+    }
+    total += length;
+    count++;
+  }
+  return total + Math.max(0, count - 1) * 2;
+}
+
+/** The file names referenced by a value. */
+function namesIn(value) {
+  if (typeof value !== 'string' || !value.includes(PREFIX)) return [];
+  return value
+    .split('::')
+    .filter(isRef)
+    .map((part) => part.slice(PREFIX.length));
+}
+
+/** The same picture, whether each side is a reference or a data URL (no file is read). */
+function samePicture(a, b) {
+  if (a === b) return true;
+  if (typeof a !== 'string' || typeof b !== 'string' || !(isRef(a) || isRef(b))) return false;
+  const nameOf = (part) => (isRef(part) ? part : refOf(part));
+  const left = nameOf(a);
+  return left !== null && left === nameOf(b);
+}
+
+module.exports = {
+  FILE_LIST_MAX_CHARS,
+  PREFIX,
+  TYPES,
+  enabled,
+  expand,
+  expandFirst,
+  expandedLength,
+  fileOf,
+  filesDir,
+  isRef,
+  namesIn,
+  refOf,
+  samePicture,
+  toFile,
+  toStored
+};

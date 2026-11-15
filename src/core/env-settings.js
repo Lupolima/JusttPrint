@@ -77,6 +77,8 @@ const ENV_SETTINGS = [
   ['JUSTTPRINT_AUTO_BACKUP', 'autoBackupEnabled', parseBoolean],
   ['JUSTTPRINT_BACKUP_INTERVAL_HOURS', 'autoBackupIntervalHours', (value) => String(wholeNumber(value, 1, 8760))],
   ['JUSTTPRINT_BACKUP_KEEP', 'autoBackupKeep', (value) => String(wholeNumber(value, 1, 1000))],
+  // Model pictures as files next to the database (src/core/thumbnail-files.js).
+  ['JUSTTPRINT_THUMBNAIL_FILES', 'thumbnailFiles', parseBoolean],
   // Organize (src/server/upload-inbox.js): the Upload folder every upload and download goes to, and where Organize puts models.
   ['JUSTTPRINT_UPLOAD_FOLDER', 'uploadFolder', (value) => containerFolder(value)],
   ['JUSTTPRINT_ORGANIZE_DESTINATION', 'organizeDestination', (value) => containerFolder(value)],
