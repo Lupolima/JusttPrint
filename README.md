@@ -179,7 +179,7 @@ All are optional. You can change most of these later under **Settings** in the a
 | `JUSTTPRINT_BACKUP_INTERVAL_HOURS` | Hours between automatic backups (default `24`). |
 | `JUSTTPRINT_BACKUP_KEEP` | How many automatic backups to keep (default `7`). |
 | `JUSTTPRINT_BACKUP_DIR` | Folder for automatic backups, as a container path, for example `/backups` (mount a volume there). Default: `backups` in the data folder. |
-| `JUSTTPRINT_THUMBNAIL_FILES` | `true` or `false` (default): keep new model pictures as files in `photos/model` in the data folder instead of inside the database. Backups then hold the database only, as with the spool and print photos. |
+| `JUSTTPRINT_THUMBNAIL_FILES` | `true` or `false` (default): keep new model pictures as files in `photos/model` in the data folder instead of inside the database. Backups then hold the database only, as with the spool and print photos. Pictures already in the database are moved by a background job that starts 2 minutes after the server: turning the setting on while it runs takes effect at the next start. |
 | `JUSTTPRINT_PORT` | Port inside the container (default `5000`). Change the `ports` line to match. |
 | `JUSTTPRINT_ALLOWED_ORIGINS` | Your public address when behind a reverse proxy, for example `https://library.example.com`. |
 | `JUSTTPRINT_TRUST_PROXY` | Number of reverse proxies in front (usually `1`). Leave unset without a proxy. |

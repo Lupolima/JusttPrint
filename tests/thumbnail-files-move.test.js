@@ -86,7 +86,12 @@ function pictureFiles() {
     .flatMap((sub) => fs.readdirSync(path.join(picturesDir, sub)))
     .sort();
 }
-const orphansList = () => JSON.parse(fs.readFileSync(path.join(picturesDir, '.orphans.json'), 'utf8'));
+const listFile = () => path.join(picturesDir, '.orphans.json');
+/** The unused files listed by the sweeps ({name: since}), and when the last sweep ran. */
+const orphansList = () => JSON.parse(fs.readFileSync(listFile(), 'utf8')).seen;
+const sweptAt = () => JSON.parse(fs.readFileSync(listFile(), 'utf8')).sweptAt;
+/** The list as a sweep on `sweptDay` left it. */
+const writeList = (seen, sweptDay = null) => fs.writeFileSync(listFile(), JSON.stringify({ sweptAt: sweptDay === null ? null : sweptDay * DAY, seen }));
 const noPause = async () => {};
 
 /** Console output of these kinds during fn. */
@@ -105,7 +110,7 @@ test('with the setting off nothing runs: start says off, no picture is moved, no
   newLibrary();
   const { id } = addModel(picture(1));
   const orphan = files.toFile(picture(2)).slice(files.PREFIX.length);
-  fs.writeFileSync(path.join(picturesDir, '.orphans.json'), JSON.stringify({ [orphan]: 0 }));
+  writeList({ [orphan]: 0 }, 99);
   setting('0');
   const { value, seen } = await capture(['log', 'warn', 'error'], async () => {
     job.start();
@@ -278,12 +283,24 @@ test('a row whose pictures cannot be written is skipped and logged, the rows bef
 
 test('a folder whose pictures cannot be written is left as it was, logged, and stops the sweep', async () => {
   newLibrary();
-  addFolder('Blocked', picture(1), [[picture(2)]]);
+  const { models } = addFolder('Blocked', picture(1), [[picture(3)], [picture(2)]]);
   const { id } = database.db.prepare('SELECT rowid AS id FROM model_folders').get();
-  // A folder where the file of the folder's second picture would go: it cannot be written.
+  // A folder where the file of the second file's own picture would go: it cannot be written.
   fs.mkdirSync(path.join(files.fileOf(files.refOf(picture(2)).slice(files.PREFIX.length), picturesDir), 'x'), { recursive: true });
-  const { value: summary, seen } = await capture(['log', 'warn', 'error'], () => job.runOnce({ sleep: noPause }));
+  let firstPause = true;
+  const { value: summary, seen } = await capture(['log', 'warn', 'error'], () =>
+    job.runOnce({
+      budgetMs: 0,
+      sleep: async () => {
+        // Right after the folder: all of it as it was, the file that could be moved too.
+        if (firstPause) assert.strictEqual(raw(models[0].id), `${picture(1)}::${picture(3)}`);
+        firstPause = false;
+      }
+    })
+  );
+  assert.ok(!firstPause);
   assert.deepStrictEqual(summary.passes[0].failed[0], { table: 'model_folders', id });
+  assert.ok(!seen.some((line) => line.includes(picturesDir)), 'no folder paths in the log');
   assert.ok(
     seen.some((line) => line.startsWith('error:') && line.includes(`model_folders ${id}`)),
     seen.join('\n')
@@ -305,6 +322,86 @@ test('stop() ends a run at its next pause: no step after it', async () => {
   assert.strictEqual(pauses, 1);
   assert.deepStrictEqual(summary.passes, []);
   assert.ok(allModels().filter(({ thumbnail }) => files.isRef(thumbnail)).length <= 1);
+
+  // Stopped in the pause between two passes: no second pass, no sweep.
+  pauses = 0;
+  const { value: between } = await capture(['log'], () =>
+    job.runOnce({
+      budgetMs: 60_000,
+      sleep: async () => {
+        pauses++;
+        job.stop();
+      }
+    })
+  );
+  assert.strictEqual(pauses, 1);
+  assert.deepStrictEqual([between.passes.length, between.sweep], [1, null]);
+});
+
+test('start: off schedules nothing; on, the first run 2 minutes after and then every 24 hours; stop cancels', async () => {
+  newLibrary();
+  const { id } = addModel(picture(1));
+  const real = { setTimeout: global.setTimeout, clearTimeout: global.clearTimeout };
+  /** @type {{ fn: Function, ms: number, handle: any }[]} */
+  const scheduled = [];
+  const cleared = [];
+  global.setTimeout = /** @type {any} */ (
+    (fn, ms, ...rest) => {
+      if (ms < 60_000) return real.setTimeout(fn, ms, ...rest);
+      const handle = real.setTimeout(() => {}, 0);
+      scheduled.push({ fn, ms, handle });
+      return handle;
+    }
+  );
+  global.clearTimeout = /** @type {any} */ (
+    (handle) => {
+      cleared.push(handle);
+      return real.clearTimeout(handle);
+    }
+  );
+  try {
+    setting('0');
+    await capture(['log'], async () => job.start());
+    assert.deepStrictEqual(scheduled, [], 'off: no timer');
+    setting('1');
+    await capture(['log'], async () => job.start());
+    assert.deepStrictEqual(
+      scheduled.map((timer) => timer.ms),
+      [2 * 60 * 1000]
+    );
+    await capture(['log', 'warn'], async () => {
+      scheduled[0].fn();
+      for (let i = 0; i < 250 && scheduled.length < 2; i++) await new Promise((resolve) => real.setTimeout(resolve, 20));
+    });
+    assert.ok(files.isRef(raw(id)), 'the first run moved the picture');
+    assert.deepStrictEqual(
+      scheduled.map((timer) => timer.ms),
+      [2 * 60 * 1000, 24 * 60 * 60 * 1000]
+    );
+    job.stop();
+    assert.ok(cleared.includes(scheduled[1].handle), 'stop cancels the next run');
+  } finally {
+    Object.assign(global, real);
+    job.stop();
+  }
+});
+
+test('a cover that comes into the database after the folders were done is moved in the same pass', async () => {
+  newLibrary();
+  addModel(picture(1));
+  let added = false;
+  const { value: summary } = await capture(['log'], () =>
+    job.runOnce({
+      budgetMs: 0,
+      sleep: async () => {
+        if (added) return;
+        added = true;
+        addFolder('Late', picture(2), [[]]);
+      }
+    })
+  );
+  assert.ok(files.isRef(allCovers()[0].cover_thumbnail));
+  assert.strictEqual(summary.passes[0].converted, 3, 'its file in the models, its cover with the covers');
 });
 
 test('the job never loops: an error with no row, or rows that keep coming, end it until the next day', async () => {
@@ -419,7 +516,13 @@ function sweepLibrary(used, unused) {
   for (let n = 0; n < unused; n++) orphans.push(files.toFile(picture(9000 + n)).slice(files.PREFIX.length));
   return { models, orphans };
 }
-const sweepAt = (day, options = {}) => capture(['log', 'warn'], () => job.sweep(database.db, { now: day * DAY, ...options }));
+const sweepAt = (day, options = {}) => capture(['log', 'warn'], () => job.sweep(database.db, { now: day * DAY, sleep: noPause, ...options }));
+/** A sweep every day from `from` to `to`, as the daily run does; the last one's result. */
+async function daily(from, to) {
+  let result;
+  for (let day = from; day <= to; day++) result = (await sweepAt(day)).value;
+  return result;
+}
 
 test('a file no row uses is deleted after 35 days, not before; one used again leaves the list', async () => {
   const { models, orphans } = sweepLibrary(10, 2);
@@ -432,6 +535,8 @@ test('a file no row uses is deleted after 35 days, not before; one used again le
   let result = (await sweepAt(0)).value;
   assert.deepStrictEqual([result.files, result.orphans, result.deleted, result.refused], [13, 2, 0, null]);
   assert.deepStrictEqual(orphansList(), { [kept]: 0, [gone]: 0 });
+  assert.strictEqual(sweptAt(), 0);
+  await daily(1, 9);
 
   // Day 10: a model uses `kept` again; it leaves the list. Day 11: not any more; it starts again.
   const own = raw(models[0].id);
@@ -442,9 +547,9 @@ test('a file no row uses is deleted after 35 days, not before; one used again le
   await sweepAt(11);
   assert.deepStrictEqual(orphansList(), { [gone]: 0, [kept]: 11 * DAY });
 
-  result = (await sweepAt(34)).value;
+  result = await daily(12, 35);
   assert.strictEqual(result.deleted, 0);
-  assert.ok(pictureFiles().includes(gone), 'still there on day 34');
+  assert.ok(pictureFiles().includes(gone), 'still there on day 35');
   result = (await sweepAt(36)).value;
   assert.strictEqual(result.deleted, 1);
   assert.ok(!pictureFiles().includes(gone), 'deleted on day 36');
@@ -455,10 +560,109 @@ test('a file no row uses is deleted after 35 days, not before; one used again le
   for (const { filePath } of models) assert.ok(readThumbnailColumn(filePath), 'every model keeps its picture');
 });
 
+test('the counts start over after a gap between sweeps; a clock set back deletes nothing', async () => {
+  // No sweep for 40 days (the app stopped, the setting off, sweeps refused): the file may have been
+  // used and left meanwhile. Its count starts over.
+  let { orphans } = sweepLibrary(10, 1);
+  writeList({ [orphans[0]]: 0 }, 0);
+  let result = (await sweepAt(40)).value;
+  assert.strictEqual(result.deleted, 0);
+  assert.deepStrictEqual(orphansList(), { [orphans[0]]: 40 * DAY });
+  result = await daily(41, 75);
+  assert.strictEqual(result.deleted, 0);
+  assert.strictEqual((await sweepAt(76)).value.deleted, 1, '35 days after the count started over');
+
+  // The clock jumps a year ahead for one sweep: nothing deleted.
+  ({ orphans } = sweepLibrary(10, 1));
+  writeList({ [orphans[0]]: 0 }, 1);
+  assert.strictEqual((await sweepAt(400)).value.deleted, 0);
+  // 2 days between sweeps is still recent, 3 is not.
+  ({ orphans } = sweepLibrary(10, 2));
+  writeList({ [orphans[0]]: 0 }, 98);
+  assert.strictEqual((await sweepAt(100)).value.deleted, 1);
+  writeList({ [orphans[1]]: 0 }, 97);
+  assert.strictEqual((await sweepAt(100)).value.deleted, 0);
+
+  // The clock set back (no clock of its own, before it got the time): refused, the list untouched.
+  ({ orphans } = sweepLibrary(10, 1));
+  writeList({ [orphans[0]]: 100 * DAY }, 100);
+  const before = fs.readFileSync(listFile(), 'utf8');
+  const { value, seen } = await sweepAt(30);
+  assert.deepStrictEqual([value.deleted, typeof value.refused], [0, 'string']);
+  assert.ok(
+    seen.some((line) => line.startsWith('warn:')),
+    'said'
+  );
+  assert.strictEqual(fs.readFileSync(listFile(), 'utf8'), before);
+  assert.strictEqual((await sweepAt(101)).value.deleted, 0, 'right again a day later: 1 day, not 70');
+
+  // A time ahead of the clock is kept as it is: never lowered.
+  ({ orphans } = sweepLibrary(10, 1));
+  writeList({ [orphans[0]]: 150 * DAY }, 99);
+  result = await daily(100, 185);
+  assert.strictEqual(result.deleted, 0);
+  assert.deepStrictEqual(orphansList(), { [orphans[0]]: 150 * DAY });
+  assert.strictEqual((await sweepAt(186)).value.deleted, 1);
+});
+
+test('many files are deleted in pieces of 50 ms, each checked against the database just before', async () => {
+  const { models, orphans } = sweepLibrary(40, 10);
+  writeList(Object.fromEntries(orphans.map((name) => [name, 0])), 99);
+  // A made-up clock: each delete costs 20 ms.
+  let clock = 0;
+  const unlinkSync = fs.unlinkSync;
+  /** @type {number[]} */
+  const pieces = [0];
+  fs.unlinkSync = (...args) => {
+    clock += 20;
+    pieces[pieces.length - 1]++;
+    return unlinkSync(...args);
+  };
+  const pauses = [];
+  // The last one deleted (subfolders go in order): used again before its piece.
+  const late = [...orphans].sort().pop();
+  // Used again by another connection to the same database (it is seen through data_version).
+  const other = [...orphans].sort()[8];
+  let result;
+  try {
+    ({ value: result } = await capture(['log', 'warn'], () =>
+      job.sweep(database.db, {
+        now: 100 * DAY,
+        clock: () => clock,
+        sleep: async (ms) => {
+          pauses.push(ms);
+          pieces.push(0);
+          // Used again during a pause: the next piece sees it.
+          if (pauses.length === 1)
+            database.db.prepare('UPDATE models SET thumbnail = ? WHERE id = ?').run(`${raw(models[0].id)}::${files.PREFIX}${late}`, models[0].id);
+          if (pauses.length === 2) {
+            const connection = new Database(dbPath);
+            connection.prepare('UPDATE models SET thumbnail = ? WHERE id = ?').run(`${raw(models[1].id)}::${files.PREFIX}${other}`, models[1].id);
+            connection.close();
+          }
+        }
+      })
+    ));
+  } finally {
+    fs.unlinkSync = unlinkSync;
+  }
+  assert.deepStrictEqual(pieces.slice(0, 3), [3, 3, 2]);
+  assert.ok(
+    pieces.slice(3).every((n) => n === 0),
+    JSON.stringify(pieces)
+  );
+  assert.ok(
+    pauses.every((ms) => ms === 200),
+    JSON.stringify(pauses)
+  );
+  assert.strictEqual(result.deleted, 8);
+  assert.deepStrictEqual(orphans.filter((name) => pictureFiles().includes(name)).sort(), [other, late].sort());
+});
+
 test('the sweep deletes nothing when it cannot trust what it sees', async () => {
   // A broken list starts over: nothing is old enough to go.
   let { orphans } = sweepLibrary(10, 1);
-  fs.writeFileSync(path.join(picturesDir, '.orphans.json'), '{"broken');
+  fs.writeFileSync(listFile(), '{"broken');
   let { value: result, seen } = await sweepAt(100);
   assert.strictEqual(result.deleted, 0);
   assert.deepStrictEqual(orphansList(), { [orphans[0]]: 100 * DAY });
@@ -466,56 +670,64 @@ test('the sweep deletes nothing when it cannot trust what it sees', async () => 
     seen.some((line) => line.startsWith('warn:')),
     'said'
   );
-  fs.writeFileSync(path.join(picturesDir, '.orphans.json'), JSON.stringify({ [orphans[0]]: 'yesterday' }));
+  writeList({ [orphans[0]]: 'yesterday' }, 199);
   result = (await sweepAt(200)).value;
   assert.strictEqual(result.deleted, 0, 'a time that is not a number is not old');
 
   // More than 20% of the files unused (a wrong database, a wrong folder): nothing deleted, nothing listed.
-  ({ orphans } = sweepLibrary(8, 3));
-  fs.writeFileSync(path.join(picturesDir, '.orphans.json'), JSON.stringify(Object.fromEntries(orphans.map((name) => [name, 0]))));
+  ({ orphans } = sweepLibrary(79, 21));
+  writeList(Object.fromEntries(orphans.map((name) => [name, 0])), 99);
+  const untouched = fs.readFileSync(listFile(), 'utf8');
   ({ value: result, seen } = await sweepAt(100));
-  assert.deepStrictEqual([result.deleted, result.orphans, typeof result.refused], [0, 3, 'string']);
+  assert.deepStrictEqual([result.deleted, result.orphans, typeof result.refused], [0, 21, 'string']);
   assert.ok(
     seen.some((line) => line.startsWith('warn:')),
     'said'
   );
-  assert.strictEqual(pictureFiles().length, 11);
-  assert.deepStrictEqual(orphansList(), Object.fromEntries(orphans.map((name) => [name, 0])), 'the list untouched');
+  assert.strictEqual(pictureFiles().length, 100);
+  assert.strictEqual(fs.readFileSync(listFile(), 'utf8'), untouched, 'the list untouched');
   // Exactly 20% still sweeps.
   ({ orphans } = sweepLibrary(8, 2));
-  fs.writeFileSync(path.join(picturesDir, '.orphans.json'), JSON.stringify(Object.fromEntries(orphans.map((name) => [name, 0]))));
+  writeList(Object.fromEntries(orphans.map((name) => [name, 0])), 99);
   assert.strictEqual((await sweepAt(100)).value.deleted, 2);
 
   // No row references any file (an empty or wrong database): nothing deleted.
   ({ orphans } = sweepLibrary(0, 1));
-  fs.writeFileSync(path.join(picturesDir, '.orphans.json'), JSON.stringify({ [orphans[0]]: 0 }));
+  writeList({ [orphans[0]]: 0 }, 99);
   result = (await sweepAt(100, { maxShare: 1 })).value;
   assert.strictEqual(result.deleted, 0);
   assert.strictEqual(typeof result.refused, 'string');
 
-  // Used again between the listing and the delete: kept.
-  let models;
-  ({ models, orphans } = sweepLibrary(10, 1));
-  fs.writeFileSync(path.join(picturesDir, '.orphans.json'), JSON.stringify({ [orphans[0]]: 0 }));
+  // Used again between the listing and the delete, by a model or only by a folder cover: kept.
   const readdir = fs.promises.readdir;
-  let reads = 0;
-  fs.promises.readdir = async (...args) => {
-    const listed = await readdir(...args);
-    if (++reads === 2) database.db.prepare('UPDATE models SET thumbnail = ? WHERE id = ?').run(`${files.PREFIX}${orphans[0]}`, models[0].id);
-    return listed;
-  };
-  try {
-    result = (await sweepAt(100)).value;
-  } finally {
-    fs.promises.readdir = readdir;
+  for (const by of ['model', 'cover']) {
+    const library = sweepLibrary(10, 1);
+    orphans = library.orphans;
+    fs.mkdirSync(path.join(tmp, 'lib'), { recursive: true });
+    const folder = mf.makeFolder(path.join(tmp, 'lib'), 'Used again');
+    writeList({ [orphans[0]]: 0 }, 99);
+    let reads = 0;
+    fs.promises.readdir = async (...args) => {
+      const listed = await readdir(...args);
+      if (++reads === 2) {
+        if (by === 'model') database.db.prepare('UPDATE models SET thumbnail = ? WHERE id = ?').run(`${files.PREFIX}${orphans[0]}`, library.models[0].id);
+        else database.db.prepare("UPDATE model_folders SET cover = 'c.png', cover_thumbnail = ? WHERE path = ?").run(`${files.PREFIX}${orphans[0]}`, folder);
+      }
+      return listed;
+    };
+    try {
+      result = (await sweepAt(100)).value;
+    } finally {
+      fs.promises.readdir = readdir;
+    }
+    assert.strictEqual(result.deleted, 0, by);
+    assert.ok(pictureFiles().includes(orphans[0]), by);
   }
-  assert.strictEqual(result.deleted, 0);
-  assert.ok(pictureFiles().includes(orphans[0]));
 
-  // The database replaced during the sweep (a restore): it stops, nothing deleted, the list untouched.
+  // The database replaced during the listing (a restore): it stops, the list untouched.
   ({ orphans } = sweepLibrary(10, 1));
-  const list = JSON.stringify({ [orphans[0]]: 0 });
-  fs.writeFileSync(path.join(picturesDir, '.orphans.json'), list);
+  writeList({ [orphans[0]]: 99 * DAY }, 99);
+  const list = fs.readFileSync(listFile(), 'utf8');
   const swept = database.db;
   fs.promises.readdir = async (...args) => {
     const listed = await readdir(...args);
@@ -529,9 +741,32 @@ test('the sweep deletes nothing when it cannot trust what it sees', async () => 
     database.db.close();
     database.db = swept;
   }
-  assert.strictEqual(result.deleted, 0);
+  assert.deepStrictEqual([result.deleted, typeof result.refused], [0, 'string']);
   assert.ok(pictureFiles().includes(orphans[0]));
-  assert.strictEqual(fs.readFileSync(path.join(picturesDir, '.orphans.json'), 'utf8'), list);
+  assert.strictEqual(fs.readFileSync(listFile(), 'utf8'), list);
+
+  // Replaced in a pause between two pieces of deletes: the next piece is not deleted.
+  ({ orphans } = sweepLibrary(40, 10));
+  writeList(Object.fromEntries(orphans.map((name) => [name, 0])), 99);
+  const before = database.db;
+  try {
+    result = (
+      await capture(['log', 'warn'], () =>
+        job.sweep(before, {
+          now: 100 * DAY,
+          budgetMs: 0,
+          sleep: async () => {
+            if (database.db === before) database.db = new Database(':memory:');
+          }
+        })
+      )
+    ).value;
+  } finally {
+    if (database.db !== before) database.db.close();
+    database.db = before;
+  }
+  assert.deepStrictEqual([result.deleted, typeof result.refused], [1, 'string']);
+  assert.strictEqual(orphans.filter((name) => pictureFiles().includes(name)).length, 9);
 
   // A temporary file (a write under way, or left by a crash) is never touched, nor counted.
   sweepLibrary(10, 0);
@@ -542,11 +777,15 @@ test('the sweep deletes nothing when it cannot trust what it sees', async () => 
   fs.utimesSync(temporary, new Date(0), new Date(0));
   const other = path.join(sub, 'ab-notes.txt');
   fs.writeFileSync(other, 'not a picture');
-  fs.writeFileSync(path.join(picturesDir, '.orphans.json'), JSON.stringify({ [path.basename(temporary)]: 0, 'ab-notes.txt': 0 }));
+  // A name the app makes, in the wrong subfolder: not one of its files.
+  const misplaced = `${'cd'.padEnd(64, '0')}.png`;
+  fs.writeFileSync(path.join(sub, misplaced), 'x');
+  writeList({ [path.basename(temporary)]: 0, 'ab-notes.txt': 0, [misplaced]: 0 }, 99);
   result = (await sweepAt(100)).value;
   assert.deepStrictEqual([result.files, result.orphans, result.deleted], [10, 0, 0]);
   assert.ok(fs.existsSync(temporary));
   assert.ok(fs.existsSync(other), 'only names the app makes are looked at');
+  assert.ok(fs.existsSync(path.join(sub, misplaced)), 'only in their own subfolder');
 });
 
 (async () => {
