@@ -13,6 +13,13 @@ const gridThumbnails = require('../grid-thumbnails');
 ipcMain.handle('save-thumbnail', async (event, filePath, thumbnail) => {
   try {
     await saveThumbnail(filePath, thumbnail);
+    // A picture drawn outside a job (a file added while one ran) must not push its folder's cover
+    // off the front: only this file's folder, and nothing when it has no cover.
+    try {
+      require('../model-folders').reapplyCoversOf([filePath]);
+    } catch (error) {
+      console.warn(`[Thumbnails] Could not put the cover back: ${error.message}`);
+    }
     return true;
   } catch (error) {
     console.error('Error saving thumbnail:', error);
@@ -126,10 +133,15 @@ ipcMain.handle('report-server-thumbnail-complete', async (_event, result) => {
     });
   }
   startedByPerson = false;
+  // The mode the server started the job with, not what the page says.
+  const jobMode = serverThumbnailJob.mode;
   serverThumbnailJob = { status: 'idle', mode: null, cancelRequested: false };
-  // A model folder's chosen cover stays the picture the library shows.
+  // A model folder's chosen cover stays the picture the library shows: for the folders of the
+  // files this job drew when it says which they were, else for every folder (Regenerate All).
   try {
-    require('../model-folders').reapplyAllCovers();
+    const modelFolders = require('../model-folders');
+    if (jobMode === 'missing' && Array.isArray(info.filePaths)) modelFolders.reapplyCoversOf(info.filePaths);
+    else modelFolders.reapplyAllCovers();
   } catch (error) {
     console.warn(`[Server thumbnails] Could not put the covers back: ${error.message}`);
   }

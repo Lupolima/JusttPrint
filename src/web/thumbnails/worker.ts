@@ -9,6 +9,8 @@ import { handlePageEvent, type JobMode } from './jobs';
 import { makeThumbnail } from './pipeline';
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The most files a finished job lists for the server. */
+const MAX_LISTED = 2000;
 let busy = false;
 let cancelled = false;
 
@@ -50,7 +52,10 @@ async function runJob(mode: JobMode) {
       }
     }
     if (!cancelled && total) await report({ processed: total, total, phase: 'Finished.' });
-    await callAction('report-server-thumbnail-complete', { cancelled, mode, count: total });
+    // Generate Missing says which files it drew, so the server puts covers back only on their folders
+    // (a long list is not sent: the server then does every folder).
+    const drawn = mode === 'missing' && total <= MAX_LISTED ? { filePaths: paths } : {};
+    await callAction('report-server-thumbnail-complete', { cancelled, mode, count: total, ...drawn });
   } catch (error) {
     console.error('[Server thumbnails] Worker job failed:', error);
     await callAction('report-server-thumbnail-error', { message: error instanceof Error ? error.message : String(error) }).catch(() => {});

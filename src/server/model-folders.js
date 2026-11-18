@@ -826,6 +826,22 @@ function reapplyAllCovers() {
   return n;
 }
 
+/**
+ * The cover again on the model folders of these files only (a thumbnail job that drew just these
+ * files): every other folder's files kept their thumbnails. Answers how many folders it looked at.
+ * @param {string[]} filePaths
+ */
+function reapplyCoversOf(filePaths) {
+  if (!database.db) return 0;
+  const folders = new Set();
+  for (const filePath of filePaths) {
+    const folder = folderOfFile(filePath);
+    if (folder) folders.add(folder);
+  }
+  for (const folder of folders) reapplyCover(folder);
+  return folders.size;
+}
+
 module.exports = {
   ARCHIVES_DIR,
   allFolders,
@@ -851,6 +867,7 @@ module.exports = {
   ownPictures,
   pathsMoved,
   reapplyAllCovers,
+  reapplyCoversOf,
   relinkMoved,
   renameFolder,
   plainFileName,
