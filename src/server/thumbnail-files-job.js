@@ -28,6 +28,7 @@ const database = require('../core/database');
 const thumbnailFiles = require('../core/thumbnail-files');
 // Called through the module object (convert.convertBatch): the tests replace it.
 const convert = require('./thumbnail-files-convert');
+const { folderRange } = require('./model-folders');
 
 const START_DELAY_MS = 2 * 60 * 1000;
 const EVERY_MS = 24 * 60 * 60 * 1000;
@@ -52,14 +53,13 @@ const SLOW_FOLDER_MS = 2000;
 const ORPHANS_FILE = '.orphans.json';
 const LOG = '[Thumbnail files]';
 
-const escapeLike = (value) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
 const hasTable = (db, name) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
 
 /** The ids of the model files directly in a model folder: the files reapplyCover puts the cover on (modelFiles there). */
 function folderModelIds(db, folder) {
   return db
-    .prepare("SELECT id, filePath FROM models WHERE filePath LIKE ? ESCAPE '\\' AND filePath NOT LIKE '%::%'")
-    .all(`${escapeLike(folder)}${path.sep}%`)
+    .prepare("SELECT id, filePath FROM models WHERE filePath >= ? AND filePath < ? AND filePath NOT LIKE '%::%'")
+    .all(...folderRange(folder))
     .filter((row) => path.dirname(row.filePath) === folder)
     .map((row) => row.id);
 }

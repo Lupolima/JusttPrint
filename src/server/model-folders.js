@@ -318,11 +318,20 @@ function mediaPath(folder, kind, name) {
   return path.join(folder, KINDS[kind].dir, text);
 }
 
+/**
+ * The range of paths that start with `folder` + separator, as two bounds for `filePath >= ? AND filePath < ?`.
+ * LIKE is case-insensitive, so SQLite cannot use the filePath index for it and scanned the whole
+ * table (~25 s on a Raspberry Pi with a library of 160,000 models); a range on the binary index is instant.
+ */
+function folderRange(folder) {
+  return [`${folder}${path.sep}`, `${folder}${String.fromCharCode(path.sep.charCodeAt(0) + 1)}`];
+}
+
 /** The model files directly in a model folder (paths). */
 function modelFiles(folder) {
   return database.db
-    .prepare("SELECT filePath FROM models WHERE filePath LIKE ? ESCAPE '\\' AND filePath NOT LIKE '%::%'")
-    .all(`${escapeLike(folder)}${path.sep}%`)
+    .prepare("SELECT filePath FROM models WHERE filePath >= ? AND filePath < ? AND filePath NOT LIKE '%::%'")
+    .all(...folderRange(folder))
     .map((row) => row.filePath)
     .filter((filePath) => path.dirname(filePath) === folder);
 }
@@ -827,6 +836,7 @@ module.exports = {
   coverIfNone,
   folderKey,
   folderOfFile,
+  folderRange,
   getMedia,
   isMediaFolder,
   isModelFolder,
