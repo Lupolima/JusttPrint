@@ -203,7 +203,7 @@ function checkNeeds(needs, spools, options = {}) {
   const rows = needs.map((need) => {
     const material = baseMaterial(need.material);
     // What a (material, color) pair matches does not depend on the model: work it out once per memo.
-    const key = `${material ?? ''}\u0000${need.color}`;
+    const key = `${material ?? ''}\u0000${need.color}\u0000${printerId ?? ''}`;
     let found = memo?.get(key);
     if (!found) {
       const lab = hexToLab(need.color);
@@ -273,7 +273,15 @@ let cache = null;
 function signature(db, part = 'all') {
   const spools = db.prepare("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS at, COALESCE(SUM(used_weight), 0) AS used FROM spools").get();
   const holds = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(grams), 0) AS g FROM queue_spool_holds').get();
-  if (part === 'spools') return [spools.n, spools.at, spools.used, holds.n, holds.g].join('|');
+  if (part === 'spools') {
+    // Which spool holds what, not just the total: the queue rewrites holds and may move one to another spool.
+    const held = db
+      .prepare(
+        "SELECT COALESCE(group_concat(spool_id || ':' || grams, ','), '') AS h FROM (SELECT spool_id, grams FROM queue_spool_holds ORDER BY spool_id, grams)"
+      )
+      .get();
+    return [spools.n, spools.at, spools.used, holds.n, holds.g, held.h].join('|');
+  }
   const plates = db.prepare("SELECT COUNT(*) AS n, COALESCE(MAX(read_at), '') AS at FROM model_plate_reads").get();
   const rows = db.prepare('SELECT COUNT(*) AS n FROM model_plate_filaments').get();
   return [spools.n, spools.at, spools.used, holds.n, holds.g, plates.n, plates.at, rows.n].join('|');

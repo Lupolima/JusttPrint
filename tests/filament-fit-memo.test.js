@@ -115,3 +115,39 @@ test('only plate filaments changed: the spools are not read again, and the new m
   assert.strictEqual(check.fitForLibrary(db).get(b).ready, false);
   assert.strictEqual(spoolReads, 1);
 });
+
+test('a hold moved to another spool with the same total is noticed', () => {
+  const db = fresh();
+  db.pragma('foreign_keys = OFF');
+  const white = spool(db, 'PLA', '#ffffff', 100);
+  const black = spool(db, 'PLA', '#000000', 100);
+  const w = model(db, [['PLA', '#ffffff', 50]]);
+  const k = model(db, [['PLA', '#000000', 50]]);
+  db.prepare('INSERT INTO queue_spool_holds (queue_id, spool_id, grams) VALUES (1, ?, 80)').run(white.id);
+  let fits = check.fitForLibrary(db);
+  assert.deepStrictEqual([fits.get(w).ready, fits.get(k).ready], [false, true]);
+  // The queue rewrites its holds: same count and grams, another spool.
+  db.prepare('DELETE FROM queue_spool_holds').run();
+  db.prepare('INSERT INTO queue_spool_holds (queue_id, spool_id, grams) VALUES (1, ?, 80)').run(black.id);
+  model(db, [['PLA', '#ffffff', 1]]);
+  fits = check.fitForLibrary(db);
+  assert.deepStrictEqual([fits.get(w).ready, fits.get(k).ready], [true, false]);
+});
+
+test('the memo is keyed by printer and its lists are never reordered', () => {
+  const db = fresh();
+  const a = spool(db, 'PLA', '#101010', 900);
+  const b = spool(db, 'PLA', '#000000', 50);
+  const available = check.availableSpools(db);
+  const memo = new Map();
+  const need = [{ slot: 1, material: 'PLA', color: '#000000', grams: 10 }];
+  const [first] = [check.checkNeeds(need, available, { memo }), check.checkNeeds(need, available, { memo, printerId: 7 })];
+  assert.strictEqual(memo.size, 2, 'one entry per printer');
+  const [entry] = [...memo.values()];
+  assert.deepStrictEqual(
+    entry.matches.map((m) => m.spool.id),
+    [a.id, b.id],
+    'kept in spool order, not sorted in place'
+  );
+  assert.strictEqual(first.needs[0].spool.id, b.id, 'the nearest color first');
+});
