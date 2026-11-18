@@ -7,6 +7,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { callAction, settings } from '../api';
+import { coalesced } from '../coalesce';
 import { runSearch } from '../filters/search';
 import { filterActions } from '../filters/store';
 import { onServerEvent, showMessage } from '../page';
@@ -183,15 +184,18 @@ export async function scanStlHome() {
 }
 
 if (typeof window !== 'undefined') {
+  // A download or a thumbnail job sends these many times in a row: the options, the folder tree and
+  // the grid are asked for once per burst (and once more after it), never twice at the same time.
+  const reloadAfterServerUpdate = coalesced(() => refreshLibraryViews().catch((error) => console.error('Error refreshing after a server update:', error)));
   // The server scanned STL Home or finished a thumbnail job.
   onServerEvent('refresh-grid', () => {
     if (progress) return;
     invalidateThumbnail();
-    refreshLibraryViews().catch((error) => console.error('Error refreshing after a server update:', error));
+    reloadAfterServerUpdate();
   });
   // Plates' filament read, or spools changed in another browser: the cards' Ready to print badges.
   onServerEvent('filament-check-changed', () => {
     if (progress) return;
-    refreshLibraryViews().catch((error) => console.error('Error refreshing after a filament change:', error));
+    reloadAfterServerUpdate();
   });
 }
