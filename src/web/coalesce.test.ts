@@ -38,7 +38,8 @@ describe('coalesced', () => {
     await vi.advanceTimersByTimeAsync(30000);
     expect(load).toHaveBeenCalledTimes(1);
     finish();
-    await vi.advanceTimersByTimeAsync(1000);
+    // That request took 30 s: the next one waits as long.
+    await vi.advanceTimersByTimeAsync(30000);
     expect(load).toHaveBeenCalledTimes(2);
     // The second one has no signal behind it: nothing else runs once it returns.
     finish();
@@ -77,5 +78,82 @@ describe('coalesced', () => {
     trigger.cancel();
     await vi.advanceTimersByTimeAsync(5000);
     expect(load).not.toHaveBeenCalled();
+  });
+});
+
+describe('coalesced, in a tab nobody is looking at', () => {
+  let hidden = true;
+  const listeners = new Set<() => void>();
+  beforeEach(() => {
+    hidden = true;
+    listeners.clear();
+    (globalThis as unknown as { document: unknown }).document = {
+      get hidden() {
+        return hidden;
+      },
+      addEventListener: (type: string, fn: () => void) => type === 'visibilitychange' && listeners.add(fn),
+      removeEventListener: (type: string, fn: () => void) => listeners.delete(fn)
+    };
+  });
+  afterEach(() => {
+    delete (globalThis as unknown as { document?: unknown }).document;
+  });
+  const show = () => {
+    hidden = false;
+    [...listeners].forEach((fn) => fn());
+  };
+
+  it('asks for nothing while the tab is hidden, and once when it is shown again', async () => {
+    const load = vi.fn(async () => {});
+    const trigger = coalesced(load, 1000);
+    for (let i = 0; i < 30; i++) {
+      trigger();
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+    expect(load).not.toHaveBeenCalled();
+    show();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('a tab hidden while a run waits holds it until shown', async () => {
+    hidden = false;
+    const load = vi.fn(async () => {});
+    const trigger = coalesced(load, 4000);
+    trigger();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(1);
+    trigger();
+    hidden = true;
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(load).toHaveBeenCalledTimes(1);
+    show();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancel also drops a run waiting for the tab to be shown', async () => {
+    const load = vi.fn(async () => {});
+    const trigger = coalesced(load, 1000);
+    trigger();
+    trigger.cancel();
+    show();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(load).not.toHaveBeenCalled();
+  });
+});
+
+describe('coalesced, when a run is slow', () => {
+  it('waits at least as long as the last run took before the next one', async () => {
+    const { load, finish } = slowLoad();
+    const trigger = coalesced(load, 1000);
+    trigger();
+    await vi.advanceTimersByTimeAsync(10000);
+    finish(); // that run took 10 s
+    trigger();
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(load).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });

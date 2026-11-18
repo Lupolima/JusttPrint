@@ -70,6 +70,10 @@ const yieldToPage = () =>
 let generation = 0;
 let inProgress = false;
 let searched = false;
+let rest: Promise<void> = Promise.resolve();
+
+/** Settles when the latest search has loaded all its pages (or was replaced by a newer one). */
+export const searchSettled = () => rest;
 
 /** Whether the grid has loaded once (startup/start.ts starts it; until then a redraw has nothing to lay out). */
 export const gridHasLoaded = () => searched;
@@ -128,7 +132,7 @@ export async function runSearch(options: SearchOptions = {}): Promise<void> {
       return;
     }
     // The rest in the background; a newer search stops this loop.
-    (async () => {
+    rest = (async () => {
       try {
         let all = first.slice();
         for (;;) {

@@ -8,7 +8,7 @@
 import { useSyncExternalStore } from 'react';
 import { callAction, settings } from '../api';
 import { coalesced } from '../coalesce';
-import { runSearch } from '../filters/search';
+import { runSearch, searchSettled } from '../filters/search';
 import { filterActions } from '../filters/store';
 import { onServerEvent, showMessage } from '../page';
 import { pickFolder } from '../components/FolderPicker';
@@ -84,8 +84,9 @@ async function refreshLibraryViews() {
   window.detailsFields?.reloadOptions();
   window.multiEdit?.reloadOptions();
   window.bundleDetails?.reloadOptions();
-  window.folderTree?.refresh().catch(() => {});
+  const tree = window.folderTree?.refresh().catch(() => {});
   await runSearch({ force: true, preserveScroll: true });
+  await tree;
 }
 
 const SKIPPED_NOTICE_SETTING = 'hideSkippedFileSizeNotice';
@@ -186,7 +187,12 @@ export async function scanStlHome() {
 if (typeof window !== 'undefined') {
   // A download or a thumbnail job sends these many times in a row: the options, the folder tree and
   // the grid are asked for once per burst (and once more after it), never twice at the same time.
-  const reloadAfterServerUpdate = coalesced(() => refreshLibraryViews().catch((error) => console.error('Error refreshing after a server update:', error)));
+  // The next one also waits for the grid's last page: a reload started over a half-loaded grid would ask for it all again.
+  const reloadAfterServerUpdate = coalesced(() =>
+    refreshLibraryViews()
+      .then(searchSettled)
+      .catch((error) => console.error('Error refreshing after a server update:', error))
+  );
   // The server scanned STL Home or finished a thumbnail job.
   onServerEvent('refresh-grid', () => {
     if (progress) return;

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const handlers: Record<string, (...args: unknown[]) => void> = {};
 const runSearch = vi.fn(async () => {});
+let gridLoaded: Promise<void> = Promise.resolve();
 
 vi.mock('../page', () => ({
   onServerEvent: (channel: string, handler: (...args: unknown[]) => void) => {
@@ -10,7 +11,7 @@ vi.mock('../page', () => ({
   },
   showMessage: vi.fn()
 }));
-vi.mock('../filters/search', () => ({ runSearch }));
+vi.mock('../filters/search', () => ({ runSearch, searchSettled: () => gridLoaded }));
 vi.mock('../filters/store', () => ({ filterActions: {} }));
 vi.mock('../api', () => ({ callAction: vi.fn(), settings: {} }));
 vi.mock('../components/FolderPicker', () => ({ pickFolder: vi.fn() }));
@@ -60,7 +61,38 @@ describe('the library views after server events', () => {
     await vi.advanceTimersByTimeAsync(30000);
     expect(runSearch).toHaveBeenCalledTimes(1);
     finish();
-    await vi.advanceTimersByTimeAsync(10000);
+    await vi.advanceTimersByTimeAsync(30000);
     expect(runSearch).toHaveBeenCalledTimes(2);
+  });
+
+  it('the next reload waits until the grid has loaded all its pages, so a slow load is never started over', async () => {
+    let loaded = () => {};
+    gridLoaded = new Promise<void>((resolve) => (loaded = resolve));
+    handlers['refresh-grid']();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runSearch).toHaveBeenCalledTimes(1);
+    // runSearch answered after the first page; the rest is still loading when more events come.
+    for (let i = 0; i < 10; i++) {
+      handlers['refresh-grid']();
+      await vi.advanceTimersByTimeAsync(3000);
+    }
+    expect(runSearch).toHaveBeenCalledTimes(1);
+    gridLoaded = Promise.resolve();
+    loaded();
+    await vi.advanceTimersByTimeAsync(40000);
+    expect(runSearch).toHaveBeenCalledTimes(2);
+  });
+
+  it('the next reload also waits for the folder tree', async () => {
+    let treeDone = () => {};
+    tree.mockImplementationOnce(() => new Promise<void>((resolve) => (treeDone = resolve)));
+    handlers['refresh-grid']();
+    await vi.advanceTimersByTimeAsync(0);
+    handlers['refresh-grid']();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(tree).toHaveBeenCalledTimes(1);
+    treeDone();
+    await vi.advanceTimersByTimeAsync(40000);
+    expect(tree).toHaveBeenCalledTimes(2);
   });
 });
