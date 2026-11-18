@@ -5,7 +5,23 @@
  * Roots are STL Home / last scan dir plus inferred clusters for everything else.
  */
 
+/**
+ * While buildFolderForest runs: each path's normalized form, worked out once (the tree asks for the same paths many times).
+ * @type {Map<string, string> | null}
+ */
+let normalizedMemo = null;
+
 function normalizeDir(input) {
+  if (!normalizedMemo || typeof input !== 'string') return normalizeDirNow(input);
+  let normalized = normalizedMemo.get(input);
+  if (normalized === undefined) {
+    normalized = normalizeDirNow(input);
+    normalizedMemo.set(input, normalized);
+  }
+  return normalized;
+}
+
+function normalizeDirNow(input) {
   if (!input || typeof input !== 'string') return '';
   let p = input.replace(/\\/g, '/').trim();
   if (!p) return '';
@@ -233,11 +249,13 @@ function labelForRoot(path, stlHome) {
   return basename(n) || n;
 }
 
+// One collator for every comparison: localeCompare with options builds a new one each call (the
+// same order, many times slower on a large tree).
+const labelCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
+const byLabel = (a, b) => labelCollator.compare(String(a.label), String(b.label));
+
 function serializeNode(node) {
-  const children = (node.children || [])
-    .slice()
-    .sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: 'base' }))
-    .map(serializeNode);
+  const children = (node.children || []).slice().sort(byLabel).map(serializeNode);
   return {
     path: node.path,
     label: node.label,
@@ -254,6 +272,15 @@ function serializeNode(node) {
  * @returns {{ roots: object[] }}
  */
 function buildFolderForest(filePaths, options = {}) {
+  normalizedMemo = new Map();
+  try {
+    return buildForest(filePaths, options);
+  } finally {
+    normalizedMemo = null;
+  }
+}
+
+function buildForest(filePaths, options) {
   const stlHome = normalizeDir(options.stlHome);
   const knownRoots = [];
   const seenRoot = new Set();
@@ -269,7 +296,15 @@ function buildFolderForest(filePaths, options = {}) {
   for (const r of options.roots || []) addRoot(r);
 
   const nodes = new Map();
-  const nodeKey = (p) => normalizeDir(p).toLowerCase();
+  const keys = new Map();
+  const nodeKey = (p) => {
+    let key = keys.get(p);
+    if (key === undefined) {
+      key = normalizeDir(p).toLowerCase();
+      keys.set(p, key);
+    }
+    return key;
+  };
   const getNode = (path) => nodes.get(nodeKey(path));
   const orphanDirs = [];
 
@@ -336,7 +371,7 @@ function buildFolderForest(filePaths, options = {}) {
     used.add(nodeKey(node.path));
   }
 
-  forest.sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: 'base' }));
+  forest.sort(byLabel);
   return { roots: forest.map(serializeNode) };
 }
 
