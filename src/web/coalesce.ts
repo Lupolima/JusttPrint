@@ -52,7 +52,10 @@ export function coalesced(load: () => unknown, minGapMs = 4000): (() => void) & 
 
   const schedule = () => {
     if (running || timer || waitingToBeShown) return;
-    timer = setTimeout(run, Math.max(0, lastEnd + Math.max(minGapMs, lastTook) - Date.now()));
+    // Wait as long as the last load took (a slow server gets breathing room), but never more
+    // than 30 s, so one stalled load cannot keep the page out of date for as long.
+    const gap = Math.max(minGapMs, Math.min(lastTook, 30000));
+    timer = setTimeout(run, Math.max(0, lastEnd + gap - Date.now()));
   };
 
   const trigger = () => {
