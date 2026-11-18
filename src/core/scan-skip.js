@@ -116,12 +116,22 @@ function compileExcludeDirs(excludeDirectories, scanRoot) {
   return compiled;
 }
 
+// The compiled list as a Set (one per list, rebuilt if its length changed), so a path is checked by
+// looking up itself and each of its parent folders instead of comparing it with every excluded folder.
+const excludeSets = new WeakMap();
+
 function isExcludedDir(dirPath, compiled) {
   if (!compiled || compiled.length === 0) return false;
   const n = normalizeExcludePath(dirPath);
-  const sep = path.sep;
-  for (const ex of compiled) {
-    if (n === ex || n.startsWith(ex + sep)) return true;
+  let cached = excludeSets.get(compiled);
+  if (!cached || cached.size !== compiled.length) {
+    cached = { size: compiled.length, set: new Set(compiled) };
+    excludeSets.set(compiled, cached);
+  }
+  if (cached.set.has(n)) return true;
+  // n.startsWith(ex + sep) for some ex: the text before any separator of n is an excluded folder.
+  for (let i = n.indexOf(path.sep); i !== -1; i = n.indexOf(path.sep, i + 1)) {
+    if (cached.set.has(n.slice(0, i))) return true;
   }
   return false;
 }

@@ -677,4 +677,4 @@ function applyFolderTagsToNewScanFiles(filePaths) {
   return result;
 }
 
-module.exports = { UPDATE_EXISTING_SQL, removeMissingIn, scanDirectoryHandler, readStlHomeExcludeDirectories };
+module.exports = { UPDATE_EXISTING_SQL, removeMissingIn, removeNonExistentFiles, scanDirectoryHandler, readStlHomeExcludeDirectories };
