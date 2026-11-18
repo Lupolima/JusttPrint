@@ -6,6 +6,7 @@ const { ipcMain } = require('../runtime');
 const { createPuterIPCHandler, getAISettings } = require('./ai');
 const { getThumbnailImagePayload } = require('../../core/thumbnails');
 const { getModelByFilePath } = require('../../core/models');
+const { sameUntilWrite } = require('../../core/write-version');
 
 function resolveTagForMcp(args) {
   if (!args) throw new Error('Provide tag id or name');
@@ -69,9 +70,11 @@ function renameTagForMcp(args) {
 
 async function getAllTagsHandler() {
   try {
-    return database.db
-      .prepare(
-        `
+    // Asked again after every server event; the same list until the database is written to.
+    return sameUntilWrite(database.db, 'all-tags', () =>
+      database.db
+        .prepare(
+          `
       SELECT 
         t.id,
         t.name,
@@ -82,8 +85,9 @@ async function getAllTagsHandler() {
       GROUP BY t.id, t.name
       ORDER BY t.name
     `
-      )
-      .all();
+        )
+        .all()
+    );
   } catch (error) {
     console.error('Error getting tags:', error);
     throw error;
