@@ -375,6 +375,31 @@ function buildForest(filePaths, options) {
   return { roots: forest.map(serializeNode) };
 }
 
+/**
+ * The last forest folderForestFor built, with the paths and options it was built from.
+ * @type {{ paths: string[], stlHome: string | undefined, roots: string[], forest: { roots: object[] } } | null}
+ */
+let lastForest = null;
+
+const sameList = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
+
+/**
+ * buildFolderForest, answering the last forest again while the paths and options are the same: the
+ * page asks for the tree after every server event, and the forest only depends on these. The answer
+ * is shared between callers: read it, do not change it.
+ * @param {string[]} filePaths
+ * @param {{ stlHome?: string, roots?: string[] }} [options]
+ */
+function folderForestFor(filePaths, options = {}) {
+  const paths = Array.isArray(filePaths) ? filePaths : [];
+  const stlHome = options.stlHome;
+  const roots = options.roots || [];
+  if (lastForest && lastForest.stlHome === stlHome && sameList(lastForest.roots, roots) && sameList(lastForest.paths, paths)) return lastForest.forest;
+  const forest = buildFolderForest(paths, options);
+  lastForest = { paths: paths.slice(), stlHome, roots: roots.slice(), forest };
+  return forest;
+}
+
 module.exports = {
   normalizeDir,
   dirnameNorm,
@@ -383,5 +408,6 @@ module.exports = {
   toDirectoryFilter,
   directoryFilterLikePrefix,
   buildFolderForest,
+  folderForestFor,
   labelForRoot
 };

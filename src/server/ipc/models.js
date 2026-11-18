@@ -4,7 +4,7 @@ const database = require('../../core/database');
 const { ipcMain } = require('../runtime');
 const { openLibraryDatabase } = require('../../core/db-open');
 const printEvents = require('../../core/print-events');
-const { buildFolderForest } = require('../../core/folder-tree-lib');
+const { folderForestFor } = require('../../core/folder-tree-lib');
 const { parseExcludePathList, readStlHomeDirectories } = require('../../core/library-paths');
 const { ADDITIONAL_FILE_TYPES_CATALOG, ARCHIVE_EXTENSIONS, buildModelFilterConditions } = require('../../core/model-filters');
 const { MODEL_LIST_COLUMNS, MODEL_LIST_COLUMNS_QUALIFIED, deleteModelsByIds, getModelByFilePath } = require('../../core/models');
@@ -601,7 +601,7 @@ ipcMain.handle('get-folder-tree', async () => {
     const envHomes = parseExcludePathList(process.env.STL_HOME);
     const lastScan = database.db.prepare('SELECT value FROM settings WHERE key = ?').get('directoryPath')?.value || '';
     const primary = homes[0] || envHomes[0] || '';
-    return buildFolderForest(filePaths, {
+    return folderForestFor(filePaths, {
       stlHome: primary,
       roots: [...homes, ...envHomes, lastScan].filter(Boolean)
     });
