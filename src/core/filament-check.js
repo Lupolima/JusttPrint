@@ -191,23 +191,39 @@ function availableSpools(db, options = {}) {
  * { ready, missing, needs } where each need gains { colorName, spool, left, short, ok }.
  * @param {{ slot: number, material: string | null, color: string | null, grams: number | null }[]} needs
  * @param {ReturnType<typeof availableSpools>} spools
- * @param {{ printerId?: number | null }} [options]
+ * @param {{ printerId?: number | null, memo?: Map<string, any> }} [options] `memo`: a Map the caller
+ *   keeps while the spools do not change, so the same material and color are matched against the
+ *   spools once, not once per model (what fitForLibrary does for the whole library).
  */
 function checkNeeds(needs, spools, options = {}) {
   const printerId = options.printerId ?? null;
+  const memo = options.memo;
   const used = new Map();
   const left = (spool) => spool.available - (used.get(spool.id) || 0);
   const rows = needs.map((need) => {
     const material = baseMaterial(need.material);
-    const lab = hexToLab(need.color);
-    const matches = spools
-      .filter((spool) => (!material || !spool.material || spool.material === material) && (!lab || (spool.lab && deltaE(lab, spool.lab) <= MATCH_DELTA)))
-      .map((spool) => ({ spool, delta: lab && spool.lab ? deltaE(lab, spool.lab) : 0, here: printerId !== null && spool.loadedIn.includes(printerId) }))
-      .sort((a, b) => Number(b.here) - Number(a.here) || a.delta - b.delta || left(b.spool) - left(a.spool));
+    // What a (material, color) pair matches does not depend on the model: work it out once per memo.
+    const key = `${material ?? ''}\u0000${need.color}`;
+    let found = memo?.get(key);
+    if (!found) {
+      const lab = hexToLab(need.color);
+      found = {
+        name: colorName(need.color),
+        matches: spools.flatMap((spool) => {
+          if (material && spool.material && spool.material !== material) return [];
+          const delta = lab && spool.lab ? deltaE(lab, spool.lab) : 0;
+          if (lab && (!spool.lab || delta > MATCH_DELTA)) return [];
+          return [{ spool, delta, here: printerId !== null && spool.loadedIn.includes(printerId) }];
+        })
+      };
+      memo?.set(key, found);
+    }
+    // The order depends on what is left, which depends on the other needs of this model.
+    const matches = found.matches.slice().sort((a, b) => Number(b.here) - Number(a.here) || a.delta - b.delta || left(b.spool) - left(a.spool));
     const grams = need.grams === null || need.grams === undefined ? null : Number(need.grams);
     const enough = matches.find((m) => (grams === null ? left(m.spool) > 0 : left(m.spool) >= grams));
     const pick = enough || matches.slice().sort((a, b) => left(b.spool) - left(a.spool))[0] || null;
-    const name = colorName(need.color);
+    const name = found.name;
     if (!pick) return { ...need, colorName: name, spool: null, left: null, short: grams, ok: false };
     const before = left(pick.spool);
     used.set(pick.spool.id, (used.get(pick.spool.id) || 0) + (grams || 0));
@@ -243,13 +259,21 @@ function checkModel(db, modelId, options = {}) {
 
 // --- The library's cache ---
 
+/**
+ * What was worked out about the spools last time: kept while they and the holds are unchanged, so
+ * a new model (only plate filaments changed) does not match every color against every spool again.
+ * @type {{ key: string, spools: ReturnType<typeof availableSpools>, memo: Map<string, any> } | null}
+ */
+let spoolState = null;
+
 /** @type {{ signature: string, fits: Map<number, { ready: boolean, missing: string[], colors?: { color: string | null, name: string, ok: boolean }[] }> } | null} */
 let cache = null;
 
 /** Changes when spools, holds or plate filaments change (the cache is then rebuilt). */
-function signature(db) {
+function signature(db, part = 'all') {
   const spools = db.prepare("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS at, COALESCE(SUM(used_weight), 0) AS used FROM spools").get();
   const holds = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(grams), 0) AS g FROM queue_spool_holds').get();
+  if (part === 'spools') return [spools.n, spools.at, spools.used, holds.n, holds.g].join('|');
   const plates = db.prepare("SELECT COUNT(*) AS n, COALESCE(MAX(read_at), '') AS at FROM model_plate_reads").get();
   const rows = db.prepare('SELECT COUNT(*) AS n FROM model_plate_filaments').get();
   return [spools.n, spools.at, spools.used, holds.n, holds.g, plates.n, plates.at, rows.n].join('|');
@@ -262,7 +286,9 @@ function signature(db) {
 function fitForLibrary(db) {
   const now = signature(db);
   if (cache && cache.signature === now) return cache.fits;
-  const spools = availableSpools(db);
+  const spoolKey = signature(db, 'spools');
+  if (!spoolState || spoolState.key !== spoolKey) spoolState = { key: spoolKey, spools: availableSpools(db), memo: new Map() };
+  const { spools, memo } = spoolState;
   if (!db.prepare('SELECT 1 FROM spools LIMIT 1').get()) {
     cache = { signature: now, fits: new Map() };
     return cache.fits;
@@ -274,7 +300,7 @@ function fitForLibrary(db) {
   }
   const fits = new Map();
   for (const [modelId, rows] of byModel) {
-    const result = checkNeeds(needsFrom(rows, null), spools);
+    const result = checkNeeds(needsFrom(rows, null), spools, { memo });
     fits.set(modelId, {
       ready: result.ready,
       missing: result.missing,
@@ -289,6 +315,7 @@ function fitForLibrary(db) {
 /** Forget the cache (tests, a restored database). */
 function forgetFits() {
   cache = null;
+  spoolState = null;
 }
 
 module.exports = { MATCH_DELTA, hexToLab, deltaE, colorDistance, colorName, availableSpools, checkNeeds, checkModel, fitForLibrary, forgetFits };
