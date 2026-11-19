@@ -1120,11 +1120,17 @@ function fillPortuguese(key = null) {
 function applyPortugueseTitles(models, language) {
   if (!Array.isArray(models) || !models.length || !/^pt/i.test(String(language || '')) || !database.db) return models;
   database.db.exec(require('../core/makerworld').PORTUGUESE_TABLE_SQL);
-  const titles = new Map(
-    database.db
-      .prepare('SELECT model_id, titulo FROM jp_titulos_pt')
-      .all()
-      .map((r) => [r.model_id, r.titulo])
+  // Every block of a library load asks: read the table once until the database is written to.
+  const titles = require('../core/write-version').sameUntilWrite(
+    database.db,
+    'jp_titulos_pt',
+    () =>
+      new Map(
+        database.db
+          .prepare('SELECT model_id, titulo FROM jp_titulos_pt')
+          .all()
+          .map((r) => [r.model_id, r.titulo])
+      )
   );
   for (const model of models) {
     const title = model && titles.get(model.id);
