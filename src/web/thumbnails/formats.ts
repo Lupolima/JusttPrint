@@ -2,6 +2,7 @@
  * What kind of thumbnail a model file can have: a 3D render, images stored inside the file,
  * or a placeholder naming its format. Also the failure art that is shown but never saved.
  */
+import { isStoredPicture } from './pictures';
 
 /** The extension of a model path, also for a ZIP entry (`archive.zip::dir/part.stl`). */
 export function extensionOf(filePath: string | null | undefined): string {
@@ -134,7 +135,7 @@ export function isFailurePlaceholder(thumb: string | null | undefined): boolean 
 
 /** A real stored image: a data URL that is not the default 3d.png or failure art. */
 export function isRealImage(thumb: unknown): thumb is string {
-  return typeof thumb === 'string' && thumb.startsWith('data:image') && !isFailurePlaceholder(thumb);
+  return isStoredPicture(thumb) && !isFailurePlaceholder(thumb);
 }
 
 /** The real images in a model's thumbnail field (images joined by `::`). */
@@ -147,7 +148,7 @@ export function imagesIn(thumbnailField: string | null | undefined): string[] {
 /** True when an image is (nearly) empty: under 0.5% opaque pixels, e.g. a model drawn off camera. */
 export function isMostlyEmpty(dataUrl: string | null | undefined): Promise<boolean> {
   return new Promise((resolve) => {
-    if (!dataUrl || !dataUrl.startsWith('data:image')) return resolve(true);
+    if (!isStoredPicture(dataUrl)) return resolve(true);
     const img = new Image();
     img.onload = () => {
       try {

@@ -20,6 +20,7 @@ import {
   type ReviewEntry
 } from './review';
 import { currentAiTagJob, dismissAiTagJob, getAiTagJob, setReviewing, stopAiTagJob, useAiTagJob } from './aiJob';
+import { isStoredPicture } from '../thumbnails/pictures';
 
 interface ModelRecord {
   filePath: string;
@@ -35,7 +36,7 @@ const PLACEHOLDER =
 function storedThumbnail(model: ModelRecord): string | null {
   const first = String(model.thumbnail || '')
     .split('::')
-    .find((t) => t.startsWith('data:image'));
+    .find((t) => isStoredPicture(t));
   return first || null;
 }
 

@@ -49,7 +49,8 @@ export async function newPictureFrom(filePath: string) {
     if (!image) return void (await showMessage('Upload New Version', 'No picture could be made from the new file. The current picture stays.'));
     if (made.stored) {
       // A 3MF's previews were added as pictures: put the first one first.
-      const pictures = await callAction<string[]>('get-all-thumbnails', filePath);
+      // Data URLs, to find the new picture among them (src/server/picture-urls.js).
+      const pictures = await callAction<string[]>('get-all-thumbnails', filePath, { dataUrls: true });
       const index = pictures.indexOf(image);
       if (index > 0) await callAction('set-default-thumbnail', filePath, index);
     } else {

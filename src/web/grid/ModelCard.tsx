@@ -12,6 +12,7 @@ import {
 import { cachedThumbnail, fetchPrimaryThumbnail, isImageOnlyMiss } from '../thumbnails/cache';
 import { loadAllThumbnails, queueCardThumbnail, setDefaultThumbnail, thumbnailQueue } from '../thumbnails/cards';
 import { extensionOf, isFailurePlaceholder, typedPlaceholder } from '../thumbnails/formats';
+import { isStoredPicture } from '../thumbnails/pictures';
 import { cardPreviewHeight, type GridModel, type GridView } from './layout';
 import { applyColumns } from './columns';
 import { Check, FolderInput, Heart, MoreHorizontal } from 'lucide-react';
@@ -57,7 +58,7 @@ export interface CardHost {
 }
 
 const FAILURE_FREE = (thumbnail: unknown): thumbnail is string =>
-  typeof thumbnail === 'string' && thumbnail.length > 0 && thumbnail !== '3d.png' && thumbnail.startsWith('data:image');
+  typeof thumbnail === 'string' && thumbnail.length > 0 && thumbnail !== '3d.png' && isStoredPicture(thumbnail);
 
 /** model.thumbnail holds one data URL, or several joined with '::'. */
 export function parseThumbnails(value: unknown): string[] {

@@ -165,6 +165,7 @@ function startHttpServer(port = 5000, localhostOnly = false, options = {}) {
   expressApp.use(auth.requireAuth);
   registerApiRoutes(expressApp);
   require('./photos').registerPhotoRoutes(expressApp);
+  require('./picture-urls').registerRoutes(expressApp);
   // A Bambu printer's camera picture (bambu-camera.js), for anyone signed in.
   require('./bambu-camera').registerCameraRoutes(expressApp);
   require('./failure-detection').registerPictureRoutes(expressApp);

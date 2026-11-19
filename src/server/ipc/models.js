@@ -73,8 +73,11 @@ function fitOf(modelId) {
 ipcMain.handle('get-model', async (event, filePath, options) => {
   try {
     const withPictures = !(options && options.pictures === false);
-    const model = getModelByFilePath(filePath, { includeThumbnail: withPictures });
+    // The web app gets pictures kept as files as addresses (src/server/picture-urls.js).
+    const pictureUrls = withPictures && require('../picture-urls').wanted(event) ? require('../picture-urls') : null;
+    const model = getModelByFilePath(filePath, { includeThumbnail: withPictures && !pictureUrls });
     if (!model) return null;
+    if (pictureUrls) pictureUrls.fill(model);
 
     // Get tags for this model
     const tags = database.db
@@ -125,7 +128,7 @@ ipcMain.handle('get-model', async (event, filePath, options) => {
       pageTitle,
       modelFolder: folder,
       // The file's own pictures (its 3D renders), without the model folder's cover.
-      renders: withPictures && folder ? modelFolders.ownPictures(model.filePath, model.thumbnail) : null,
+      renders: withPictures && folder ? (pictureUrls || modelFolders).ownPictures(model.filePath, model.thumbnail) : null,
       // The filament check, as the library's list gives it: a card updated from this copy keeps
       // its Ready to print badge and colors.
       ...fitOf(model.id)
@@ -138,10 +141,12 @@ ipcMain.handle('get-model', async (event, filePath, options) => {
 
 /** The pictures the model page's gallery shows: the file's own (without its model folder's cover), else all of them. */
 ipcMain.handle('get-model-pictures', async (event, filePath) => {
-  const model = getModelByFilePath(filePath, { includeThumbnail: true });
+  const pictureUrls = require('../picture-urls').wanted(event) ? require('../picture-urls') : null;
+  const model = getModelByFilePath(filePath, { includeThumbnail: !pictureUrls });
   if (!model) return [];
+  if (pictureUrls) pictureUrls.fill(model);
   const modelFolders = require('../model-folders');
-  if (modelFolders.folderOfFile(model.filePath)) return modelFolders.ownPictures(model.filePath, model.thumbnail);
+  if (modelFolders.folderOfFile(model.filePath)) return (pictureUrls || modelFolders).ownPictures(model.filePath, model.thumbnail);
   return require('../../core/thumbnails').parseThumbnails(model.thumbnail || '');
 });
 
@@ -187,7 +192,7 @@ ipcMain.handle('get-folder-models', async (event, filePath) => {
       // In a model folder each file shows its own 3D render, not the folder's cover photo.
       const modelFolders = require('../model-folders');
       if (modelFolders.folderOfFile(row.filePath)) {
-        return { ...row, image: modelFolders.ownPictures(row.filePath, loadThumbnailForModel(row.filePath))[0] || null };
+        return { ...row, image: require('../picture-urls').ownPicturesOf(event, row.filePath)[0] || null };
       }
       return { ...row, image: gridThumbnails.gridImage(row.filePath, () => loadThumbnailForModel(row.filePath)) };
     });

@@ -180,9 +180,11 @@ ipcMain.handle('getThumbnail', async (event, filePath) => {
 });
 
 // IPC handler to get all thumbnails for a model
-ipcMain.handle('get-all-thumbnails', async (event, filePath) => {
+ipcMain.handle('get-all-thumbnails', async (event, filePath, options) => {
   try {
-    const stored = loadThumbnailForModel(filePath);
+    // The web app gets pictures kept as files as addresses (src/server/picture-urls.js).
+    const pictureUrls = require('../picture-urls');
+    const stored = pictureUrls.wanted(event, options) ? pictureUrls.read(filePath) : loadThumbnailForModel(filePath);
     if (!stored) return [];
     return parseThumbnails(stored);
   } catch (error) {
@@ -282,7 +284,7 @@ ipcMain.handle('add-multiple-thumbnails', async (event, filePath, imageDataUrls)
     return {
       success: true,
       thumbnailCount: verifyCount,
-      thumbnailString: verifyThumbnail || updatedThumbnail
+      thumbnailString: (require('../picture-urls').wanted(event) && require('../picture-urls').read(filePath)) || verifyThumbnail || updatedThumbnail
     };
   } catch (error) {
     console.error('Error adding multiple thumbnails:', error);

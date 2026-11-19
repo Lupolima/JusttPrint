@@ -33,6 +33,8 @@ const FILE_LIST_MAX_CHARS = 64_000_000;
  * read where references matter (saving over a list, covers, the grid), larger ones never.
  */
 const REF_LIST_MAX_CHARS = 64_000;
+/** Where the web app loads a picture file (src/server/picture-urls.js): this, then the file's name. */
+const URL_PREFIX = '/api/model-photo/';
 
 /** Missing files already reported (one warning each, up to a limit). */
 const warned = new Set();
@@ -65,6 +67,11 @@ function fileOf(name, dir = filesDir()) {
 /** @param {unknown} part */
 function isRef(part) {
   return typeof part === 'string' && part.startsWith(PREFIX) && NAME.test(part.slice(PREFIX.length));
+}
+
+/** The reference a picture address stands for, or null (only names we make). */
+function refOfUrl(part) {
+  return typeof part === 'string' && part.startsWith(URL_PREFIX) && NAME.test(part.slice(URL_PREFIX.length)) ? PREFIX + part.slice(URL_PREFIX.length) : null;
 }
 
 /** The bytes and file name of a data URL that comes back the same from a file, or null. */
@@ -192,9 +199,15 @@ function toStored(value, { force = false, dir, durable, previous } = {}) {
   if (typeof value !== 'string') return value;
   /** @type {string} */
   let stored = value;
-  if (value.includes('data:') && (force || enabled())) {
+  // An address the web app was given is stored as the reference it stands for, never as an address.
+  if (stored.includes(URL_PREFIX))
+    stored = stored
+      .split('::')
+      .map((part) => refOfUrl(part) || part)
+      .join('::');
+  if (stored.includes('data:') && (force || enabled())) {
     const at = dir || filesDir();
-    stored = value
+    stored = stored
       .split('::')
       .map((part) => toFile(part, { dir: at, durable }))
       .join('::');
@@ -347,6 +360,7 @@ module.exports = {
   PREFIX,
   REF_LIST_MAX_CHARS,
   TYPES,
+  URL_PREFIX,
   enabled,
   expand,
   expandFirst,
@@ -356,6 +370,7 @@ module.exports = {
   isRef,
   namesIn,
   refOf,
+  refOfUrl,
   samePicture,
   samePictureAs,
   toFile,

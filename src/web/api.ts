@@ -22,6 +22,8 @@ function clientHeaders(): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const clientId = window.electron?.getClientId?.();
   if (clientId) headers['X-JusttPrint-Client'] = clientId;
+  // Model pictures kept as files come as addresses, loaded one by one (src/server/picture-urls.js).
+  headers['X-JusttPrint-Pictures'] = 'url';
   return headers;
 }
 

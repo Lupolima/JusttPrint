@@ -119,6 +119,8 @@ async function callChecked(req, name, args) {
     user,
     // The interface language the browser chose (cookie `justtprint-language`, set by the language button).
     language: (/(?:^|;\s*)justtprint-language=([^;\s]+)/.exec(String(req.headers.cookie || '')) || [])[1] || null,
+    // The web app takes model pictures kept as files as addresses (picture-urls.js).
+    pictureUrls: require('./picture-urls').asked(req),
     fromNetwork: true
   };
   try {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { thumbnails as thumbnailApi } from './api';
 import { exposeGlobal, onServerEvent, showMessage } from './page';
+import { isStoredPicture } from './thumbnails/pictures';
 
 declare global {
   interface Window {
@@ -12,7 +13,7 @@ declare global {
 }
 
 /** Stored images only: data URLs (the '3d.png' placeholder is not an image of the model). */
-const usable = (list: string[] | null | undefined) => (list || []).filter((t) => typeof t === 'string' && t !== '3d.png' && t.startsWith('data:image'));
+const usable = (list: string[] | null | undefined) => (list || []).filter((t) => typeof t === 'string' && t !== '3d.png' && isStoredPicture(t));
 
 const errorText = (error: unknown) => String((error as Error)?.message || error);
 

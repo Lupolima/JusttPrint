@@ -144,7 +144,7 @@ const ACTIONS = {
 
   // Thumbnails
   getThumbnail: ['string'],
-  'get-all-thumbnails': ['string'],
+  'get-all-thumbnails': ['string', 'object?'],
   'save-thumbnail': ['string', 'string'],
   'add-thumbnail': ['string', 'string'],
   'add-multiple-thumbnails': ['string', 'array'],
