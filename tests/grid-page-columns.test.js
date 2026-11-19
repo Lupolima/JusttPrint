@@ -146,6 +146,41 @@ function test(name, fn) {
     );
   });
 
+  await test('an index that holds all the ids need (read in another order): the same order as the single query', async () => {
+    // Reading only the ids, SQLite would rather walk this index than the table: ties would come in
+    // its order (by name), not the table's.
+    db.exec('CREATE INDEX idx_test_name_size ON models(fileName, size)');
+    try {
+      const plan = (select) =>
+        db
+          .prepare(`EXPLAIN QUERY PLAN SELECT ${select} FROM models WHERE LOWER(fileName) LIKE ? ORDER BY size DESC LIMIT 7`)
+          .all('%.stl')
+          .map((row) => row.detail)
+          .join(' ');
+      assert.match(plan('models.id'), /COVERING INDEX idx_test_name_size/, 'the test needs the ids read from the index');
+      assert.doesNotMatch(plan(MODEL_LIST_COLUMNS_QUALIFIED), /idx_test_name_size/, 'the test needs the page read from the table');
+      const ids = (select, offset) =>
+        db
+          .prepare(`SELECT ${select} FROM models WHERE LOWER(fileName) LIKE ? ORDER BY size DESC LIMIT 7 OFFSET ${offset}`)
+          .all('%.stl')
+          .map((row) => row.id);
+      let differs = false;
+      for (const offset of [0, 7, 14, 21, 28]) {
+        const got = await getModelsFilteredHandler({}, { includeParts: true, fileType: 'stl', sortOption: 'size-desc', limit: 7, offset });
+        const want = ids(MODEL_LIST_COLUMNS_QUALIFIED, offset);
+        assert.deepStrictEqual(
+          got.map((m) => m.id),
+          want,
+          `offset ${offset}`
+        );
+        if (JSON.stringify(ids('models.id', offset)) !== JSON.stringify(want)) differs = true;
+      }
+      assert.ok(differs, 'the test needs the ids alone to come in another order');
+    } finally {
+      db.exec('DROP INDEX idx_test_name_size');
+    }
+  });
+
   await test('a page works out the tag lists of its own models only, not of every model that matches', async () => {
     let calls = 0;
     // char(31) is the tag list's separator: SQLite calls it once for each tag it puts in a list.
