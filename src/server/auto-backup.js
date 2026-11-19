@@ -300,10 +300,13 @@ function findBackup(name) {
   return found;
 }
 
-/** The folder whose justtprint-auto-*.db files /api/download may serve. */
+/**
+ * The folder whose justtprint-auto-*.db files /api/download may serve: readConfig().directory,
+ * without the rest of readConfig (it lists the folder), as this is asked on every browser call.
+ */
 function downloadFolder() {
   try {
-    return readConfig().directory;
+    return String(getSettingValueOr('autoBackupDirectory', '')).trim() || defaultDirectory();
   } catch (_) {
     return '';
   }
