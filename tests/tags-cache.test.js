@@ -122,6 +122,45 @@ const counts = async () => Object.fromEntries((await getAllTagsHandler()).map((t
     assert.deepStrictEqual(await getAllTagsHandler(), fresh());
   });
 
+  await test('the same list as the grouped query, in many states, without sorting for COUNT(DISTINCT)', async () => {
+    const db = database.db;
+    let seed = 7;
+    const rand = (n) => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % n;
+    db.exec("INSERT INTO tags (name) VALUES (''), (NULL), (NULL), ('Zed'), ('zed'), ('ünï'), ('a b')");
+    for (let round = 0; round < 40; round++) {
+      const tagIds = db.prepare('SELECT id FROM tags').pluck().all();
+      for (let i = 0; i < 1 + rand(6); i++) {
+        const what = rand(5);
+        if (what === 0) db.prepare('INSERT OR IGNORE INTO tags (name) VALUES (?)').run(`t${rand(30)}`);
+        else if (what === 1) db.prepare('DELETE FROM tags WHERE id = ?').run(tagIds[rand(tagIds.length)]);
+        else if (what === 2) db.prepare('DELETE FROM model_tags WHERE tag_id = ?').run(tagIds[rand(tagIds.length)]);
+        else if (what === 3 && rand(3) === 0) db.prepare('INSERT INTO model_tags VALUES (NULL, ?)').run(tagIds[rand(tagIds.length)]);
+        // Models that are gone and tags that are gone still count, as before.
+        else db.prepare('INSERT OR IGNORE INTO model_tags VALUES (?, ?)').run(1 + rand(40), tagIds[rand(tagIds.length)] + rand(2));
+      }
+      assert.deepStrictEqual(await getAllTagsHandler(), fresh(), `round ${round}`);
+    }
+    assert.ok(db.prepare('SELECT COUNT(*) FROM model_tags WHERE model_id IS NULL').pluck().get() > 0, 'rows without a model were tried');
+    const prepare = db.prepare.bind(db);
+    const asked = [];
+    db.prepare = (sql) => {
+      asked.push(sql);
+      return prepare(sql);
+    };
+    db.exec("INSERT INTO tags (name) VALUES ('plan')");
+    try {
+      await getAllTagsHandler();
+    } finally {
+      db.prepare = prepare;
+    }
+    const sql = asked.find((s) => /FROM tags/.test(s));
+    const plan = db
+      .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+      .all()
+      .map((row) => row.detail);
+    assert.ok(!plan.some((d) => /count\(DISTINCT\)/i.test(d)), plan.join(' | '));
+  });
+
   database.db.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 })();

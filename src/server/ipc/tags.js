@@ -71,6 +71,9 @@ function renameTagForMcp(args) {
 async function getAllTagsHandler() {
   try {
     // Asked again after every server event; the same list until the database is written to.
+    // Counted per tag on the indexes instead of sorting every row of model_tags for COUNT(DISTINCT):
+    // (model_id, tag_id) is the primary key, so a tag's distinct models are its rows less the ones
+    // without a model.
     return sameUntilWrite(database.db, 'all-tags', () =>
       database.db
         .prepare(
@@ -78,11 +81,10 @@ async function getAllTagsHandler() {
       SELECT 
         t.id,
         t.name,
-        COUNT(DISTINCT mt.model_id) as model_count
+        (SELECT COUNT(*) FROM model_tags mt WHERE mt.tag_id = t.id) -
+          (SELECT COUNT(*) FROM model_tags mn WHERE mn.model_id IS NULL AND mn.tag_id = t.id) as model_count
       FROM tags t
-      LEFT JOIN model_tags mt ON t.id = mt.tag_id
       WHERE t.name != ''
-      GROUP BY t.id, t.name
       ORDER BY t.name
     `
         )
