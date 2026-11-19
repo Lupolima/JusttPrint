@@ -37,7 +37,8 @@
   async function acao(nome, ...args) {
     const r = await fetch('/api/actions/' + encodeURIComponent(nome), {
       method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ args }),
+      // Fotos guardadas em arquivo vêm como endereço, não a galeria inteira em base64 (src/server/picture-urls.js).
+      headers: { 'Content-Type': 'application/json', 'X-JusttPrint-Pictures': 'url' }, body: JSON.stringify({ args }),
     });
     const texto = (await r.text()).trim();              // respostas longas começam com espaços
     const dados = texto ? JSON.parse(texto) : {};
