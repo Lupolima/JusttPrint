@@ -198,4 +198,32 @@ function test(name, fn) {
       db.function('char', { deterministic: true }, (code) => String.fromCharCode(code));
     }
   });
+
+  await test('a model removed by another connection while a page is read: the page is read as it was', async () => {
+    db.pragma('journal_mode = WAL'); // as the app runs: another connection can write while this one reads
+    const other = new Database(path.join(tmp, 'test.db'));
+    const filters = { sortOption: 'date-desc', limit: 7, offset: 7 };
+    const want = (await getModelsFilteredHandler({}, filters)).map((m) => m.id);
+    const prepare = db.prepare;
+    let removed = false;
+    // Just before the page's columns are read (after its ids), the other connection removes one of them.
+    db.prepare = function (sql) {
+      if (!removed && /json_each/.test(sql)) {
+        removed = true;
+        other.prepare('DELETE FROM models WHERE id = ?').run(want[3]);
+      }
+      return prepare.call(this, sql);
+    };
+    try {
+      const got = await getModelsFilteredHandler({}, filters);
+      assert.ok(removed, 'the test needs the removal between the queries');
+      assert.deepStrictEqual(
+        got.map((m) => m.id),
+        want
+      );
+    } finally {
+      db.prepare = prepare;
+      other.close();
+    }
+  });
 })();

@@ -49,7 +49,7 @@ const planOf = (db, select, from, params) =>
  * @param {string} from
  * @param {unknown[]} params
  */
-function readPage(db, columns, laterColumns, from, params) {
+function readPageNow(db, columns, laterColumns, from, params) {
   if (planOf(db, 'models.id', from, params) !== planOf(db, columns, from, params)) {
     return addPageColumns(db, db.prepare(`SELECT ${columns} ${from}`).all(...params), laterColumns);
   }
@@ -61,6 +61,20 @@ function readPage(db, columns, laterColumns, from, params) {
   const rows = db.prepare(`SELECT ${columns}, ${laterColumns} FROM models WHERE models.id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(ids));
   const byId = new Map(rows.map((row) => [row.id, row]));
   return ids.map((id) => byId.get(id));
+}
+
+/**
+ * readPage in one read transaction: the page is read by more than one query, and another connection
+ * (the scan worker, say) could remove a model between them; in a transaction every query sees the
+ * same snapshot, as the single query did.
+ * @param {import('better-sqlite3').Database} db
+ * @param {string} columns
+ * @param {string} laterColumns
+ * @param {string} from
+ * @param {unknown[]} params
+ */
+function readPage(db, columns, laterColumns, from, params) {
+  return db.transaction(() => readPageNow(db, columns, laterColumns, from, params))();
 }
 
 module.exports = { addPageColumns, readPage };
