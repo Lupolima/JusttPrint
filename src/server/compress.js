@@ -107,11 +107,15 @@ function sendStatic(req, res, filePath) {
 function sendJsonText(req, res, text) {
   res.type('application/json');
   if (text.length < MIN_BYTES || !encodingFor(req)) return res.send(text);
-  const body = zlib.gzipSync(Buffer.from(text), { level: 5 });
-  res.setHeader('Content-Encoding', 'gzip');
-  res.setHeader('Vary', 'Accept-Encoding');
-  res.setHeader('Content-Length', body.length);
-  return res.end(body);
+  // In libuv's thread pool: a large list compressed here held the whole server meanwhile.
+  zlib.gzip(Buffer.from(text), { level: 5 }, (error, body) => {
+    if (res.writableEnded || res.destroyed) return;
+    if (error) return res.send(text);
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Content-Length', body.length);
+    res.end(body);
+  });
 }
 
 module.exports = { sendJsonText, sendStatic, cacheControlFor, encodingFor, FINGERPRINTED };

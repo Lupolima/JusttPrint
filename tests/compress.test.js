@@ -89,6 +89,22 @@ function get(server, url, headers = {}) {
       assert.strictEqual(small.headers['content-encoding'], undefined);
       assert.strictEqual(JSON.parse(small.body.toString()).result.length, 10);
     });
+    await test('a JSON answer is gzipped off the main thread, to the same bytes', async () => {
+      const gzipSync = zlib.gzipSync;
+      zlib.gzipSync = () => {
+        throw new Error('gzipSync holds the whole server');
+      };
+      try {
+        const large = await get(server, '/json/50000', { 'accept-encoding': 'gzip' });
+        assert.strictEqual(large.status, 200);
+        assert.strictEqual(large.headers['content-encoding'], 'gzip');
+        assert.strictEqual(Number(large.headers['content-length']), large.body.length);
+        const same = gzipSync(Buffer.from(JSON.stringify({ result: 'x'.repeat(50000) })), { level: 5 });
+        assert.ok(large.body.equals(same), 'the same gzip as before');
+      } finally {
+        zlib.gzipSync = gzipSync;
+      }
+    });
   } finally {
     server.close();
     fs.rmSync(dir, { recursive: true, force: true });
