@@ -472,13 +472,16 @@ const getModelsFilteredHandler = async (event, filters) => {
 
     const categories = require('../../core/categories');
     categories.ensureTables();
-    const selectCols = `${MODEL_LIST_COLUMNS_QUALIFIED}, ${categories.PLACE_COLUMNS}, ${TAG_LIST_COLUMN}`;
+    const pageCols = `${categories.PLACE_COLUMNS}, ${TAG_LIST_COLUMN}`;
+    const limit = filters.limit != null && filters.limit > 0 ? Math.min(Number(filters.limit), 10000) : null;
+    const offset = filters.offset != null && filters.offset >= 0 ? Number(filters.offset) : null;
+    // A page's tags and places are read for its own rows only (page-columns.js).
+    const paged = limit != null || offset != null;
+    const selectCols = paged ? MODEL_LIST_COLUMNS_QUALIFIED : `${MODEL_LIST_COLUMNS_QUALIFIED}, ${pageCols}`;
 
     // Execute query (optional limit/offset for progressive load when clearing filters in Server/Docker)
     // SQLite requires LIMIT when using OFFSET; use a large limit when only offset is set
     let query = `SELECT ${selectCols} FROM models ${whereClause} ${orderClause}`;
-    const limit = filters.limit != null && filters.limit > 0 ? Math.min(Number(filters.limit), 10000) : null;
-    const offset = filters.offset != null && filters.offset >= 0 ? Number(filters.offset) : null;
     if (limit != null) {
       query += ` LIMIT ${Math.floor(limit)}`;
       if (offset != null) query += ` OFFSET ${Math.floor(offset)}`;
@@ -489,6 +492,7 @@ const getModelsFilteredHandler = async (event, filters) => {
     console.debug('With params:', params);
 
     const models = database.db.prepare(query).all(...params);
+    if (paged) require('../../core/page-columns').addPageColumns(database.db, models, pageCols);
 
     console.debug(`Returning ${models.length} filtered models`);
     // The filament check's verdict for models whose plates' filament is known (none without spools).
