@@ -85,7 +85,7 @@ grid.stop();
 // A stored value too long for the limits is not loaded, as before.
 assert.strictEqual(after('/lib/oversized.stl'), null);
 
-// An unknown model, and a database that is not open.
+// An unknown model.
 assert.strictEqual(thumbnails.loadFirstThumbnailForModel('/lib/none.stl'), null);
 
 fs.rmSync(tmp, { recursive: true, force: true });
