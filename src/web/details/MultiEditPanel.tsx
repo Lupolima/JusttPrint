@@ -78,8 +78,8 @@ async function loadOptions(): Promise<Options> {
 }
 
 /** Tags that at least one selected model has (for the Remove picker). */
-async function loadOnSelected(paths: string[]): Promise<OnSelected> {
-  const loaded = await Promise.all(paths.map((p) => models.get<{ tags?: unknown[] }>(p).catch(() => null)));
+export async function loadOnSelected(paths: string[]): Promise<OnSelected> {
+  const loaded = await Promise.all(paths.map((p) => models.withoutPictures<{ tags?: unknown[] }>(p).catch(() => null)));
   const tagNames: string[] = [];
   for (const model of loaded) {
     for (const tag of model?.tags || []) tagNames.push(typeof tag === 'string' ? tag : String((tag as { name?: string })?.name ?? ''));
