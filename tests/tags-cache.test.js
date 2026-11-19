@@ -104,6 +104,20 @@ const counts = async () => Object.fromEntries((await getAllTagsHandler()).map((t
     database.db = before;
   });
 
+  await test('a list read inside a transaction that is rolled back is not kept', async () => {
+    const before = await getAllTagsHandler();
+    try {
+      database.db.transaction(() => {
+        database.db.prepare('DELETE FROM model_tags').run();
+        getAllTagsHandler();
+        throw new Error('roll back');
+      })();
+    } catch (_) {
+      /* rolled back */
+    }
+    assert.deepStrictEqual(await getAllTagsHandler(), before);
+  });
+
   await test('same answer as reading it now, after all of the above', async () => {
     assert.deepStrictEqual(await getAllTagsHandler(), fresh());
   });

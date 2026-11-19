@@ -10,8 +10,12 @@
 /** @type {Map<string, { db: object, version: string, value: unknown }>} */
 const answers = new Map();
 
-/** The database's current version (see above). */
+/**
+ * The database's current version (see above), or null inside a transaction: what is read there may
+ * still be rolled back, and total_changes() does not go back down when it is.
+ */
 function writeVersion(db) {
+  if (db.inTransaction) return null;
   return `${db.prepare('SELECT total_changes()').pluck().get()}:${db.pragma('data_version', { simple: true })}`;
 }
 
@@ -26,6 +30,7 @@ function writeVersion(db) {
  */
 function sameUntilWrite(db, key, read) {
   const version = writeVersion(db);
+  if (version === null) return read();
   const kept = answers.get(key);
   if (kept && kept.db === db && kept.version === version) return /** @type {T} */ (kept.value);
   const value = read();
