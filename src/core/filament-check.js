@@ -18,6 +18,7 @@
 
 const { baseMaterial } = require('./filament-values');
 const { needsFrom } = require('./plate-filaments');
+const { writeVersion } = require('./write-version');
 
 /** Colors this close (CIEDE2000) count as the same filament color. */
 const MATCH_DELTA = 12;
@@ -269,6 +270,14 @@ let spoolState = null;
 /** @type {{ signature: string, fits: Map<number, { ready: boolean, missing: string[], colors?: { color: string | null, name: string, ok: boolean }[] }> } | null} */
 let cache = null;
 
+/**
+ * The database connection and its write version (write-version.js) when `cache` was last checked:
+ * with nothing written since, the totals in signature() cannot have changed, so get-model, asked
+ * once per model shown, does not read them again each time.
+ * @type {{ db: object, version: string } | null}
+ */
+let checkedAt = null;
+
 /** Changes when spools, holds or plate filaments change (the cache is then rebuilt). */
 function signature(db, part = 'all') {
   const spools = db.prepare("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS at, COALESCE(SUM(used_weight), 0) AS used FROM spools").get();
@@ -292,6 +301,15 @@ function signature(db, part = 'all') {
  * library has no spools: then filament is not tracked, and no model says what it needs.
  */
 function fitForLibrary(db) {
+  const version = writeVersion(db);
+  if (cache && version !== null && checkedAt && checkedAt.db === db && checkedAt.version === version) return cache.fits;
+  const fits = fitsNow(db);
+  checkedAt = version === null ? null : { db, version };
+  return fits;
+}
+
+/** fitForLibrary's answer, checked against the totals in signature(). */
+function fitsNow(db) {
   const now = signature(db);
   if (cache && cache.signature === now) return cache.fits;
   const spoolKey = signature(db, 'spools');
@@ -323,6 +341,7 @@ function fitForLibrary(db) {
 /** Forget the cache (tests, a restored database). */
 function forgetFits() {
   cache = null;
+  checkedAt = null;
   spoolState = null;
 }
 
