@@ -11,10 +11,10 @@ ipcMain.handle('get-folder', async (event, dir) => {
   const folder = folders.getFolder(database.db, dir);
   if (!folder) return null;
   const gridThumbnails = require('../grid-thumbnails');
-  const { loadThumbnailForModel } = require('../../core/thumbnails');
+  const { loadFirstThumbnailForModel } = require('../../core/thumbnails');
   return {
     ...folder,
-    files: folder.files.map((file) => ({ ...file, image: gridThumbnails.gridImage(file.filePath, () => loadThumbnailForModel(file.filePath)) }))
+    files: folder.files.map((file) => ({ ...file, image: gridThumbnails.gridImage(file.filePath, () => loadFirstThumbnailForModel(file.filePath)) }))
   };
 });
 

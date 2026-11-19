@@ -5,7 +5,7 @@ const thumbnailWorker = require('../thumbnail-worker');
 const database = require('../../core/database');
 const { ipcMain } = require('../runtime');
 const { deriveBundleFromFilePath } = require('../../core/bundle-keys');
-const { loadThumbnailForModel, parseThumbnails, readThumbnailColumn } = require('../../core/thumbnails');
+const { loadFirstThumbnailForModel, loadThumbnailForModel, parseThumbnails, readThumbnailColumn } = require('../../core/thumbnails');
 const { getModelByFilePath } = require('../../core/models');
 const { addMultipleThumbnails, addThumbnailToModel, saveThumbnail, setDefaultThumbnailIndex } = require('../../core/thumbnail-store');
 const gridThumbnails = require('../grid-thumbnails');
@@ -172,7 +172,7 @@ ipcMain.handle('get-server-thumbnail-job-status', async () => {
 // The grid's image: a small copy of a large first image when there is one (src/server/grid-thumbnails.js).
 ipcMain.handle('getThumbnail', async (event, filePath) => {
   try {
-    return gridThumbnails.gridImage(filePath, () => loadThumbnailForModel(filePath));
+    return gridThumbnails.gridImage(filePath, () => loadFirstThumbnailForModel(filePath));
   } catch (error) {
     console.error('Error getting thumbnail:', error);
     return null;

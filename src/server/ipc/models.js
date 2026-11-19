@@ -158,7 +158,7 @@ ipcMain.handle('get-model-pictures', async (event, filePath) => {
 ipcMain.handle('get-folder-models', async (event, filePath) => {
   const path = require('path');
   const gridThumbnails = require('../grid-thumbnails');
-  const { loadThumbnailForModel } = require('../../core/thumbnails');
+  const { loadFirstThumbnailForModel } = require('../../core/thumbnails');
   const text = String(filePath || '');
   const escape = (value) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
   let rows;
@@ -194,7 +194,7 @@ ipcMain.handle('get-folder-models', async (event, filePath) => {
       if (modelFolders.folderOfFile(row.filePath)) {
         return { ...row, image: require('../picture-urls').ownPicturesOf(event, row.filePath)[0] || null };
       }
-      return { ...row, image: gridThumbnails.gridImage(row.filePath, () => loadThumbnailForModel(row.filePath)) };
+      return { ...row, image: gridThumbnails.gridImage(row.filePath, () => loadFirstThumbnailForModel(row.filePath)) };
     });
 });
 

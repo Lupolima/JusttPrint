@@ -326,7 +326,7 @@ async function lookAlikes(filePath, { limit = 24 } = {}) {
       filePath: p,
       fileName,
       distance: Math.round(distance * 1000) / 1000,
-      image: require('./grid-thumbnails').gridImage(p, () => require('../core/thumbnails').loadThumbnailForModel(p))
+      image: require('./grid-thumbnails').gridImage(p, () => require('../core/thumbnails').loadFirstThumbnailForModel(p))
     }));
   return { models: found, unmeasured: missing(null).length, reason: null };
 }

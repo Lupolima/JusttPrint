@@ -16,7 +16,7 @@ function getThumbnailStoredLength(filePath) {
   return row?.len ?? 0;
 }
 
-function readThumbnailColumn(filePath, { allowOversized = false } = {}) {
+function readThumbnailColumn(filePath, { allowOversized = false, first = false } = {}) {
   if (!database.db || !filePath) return null;
   const storedLength = getThumbnailStoredLength(filePath);
   if (storedLength <= 0) return null;
@@ -27,7 +27,8 @@ function readThumbnailColumn(filePath, { allowOversized = false } = {}) {
     const row = database.db.prepare('SELECT thumbnail FROM models WHERE filePath = ?').get(filePath);
     // Pictures kept as files (src/core/thumbnail-files.js) are read back as the data URLs they were.
     if (!allowOversized && thumbnailFiles.expandedLength(row?.thumbnail) > thumbnailFiles.FILE_LIST_MAX_CHARS) return null;
-    return thumbnailFiles.expand(row?.thumbnail ?? null) ?? null;
+    // first: only the first picture that is there is read from its file (the grid shows one).
+    return (first ? thumbnailFiles.expandFirst(row?.thumbnail ?? null) : thumbnailFiles.expand(row?.thumbnail ?? null)) ?? null;
   } catch (error) {
     console.error(`Failed to read thumbnail for ${filePath}:`, error);
     return null;
@@ -37,6 +38,16 @@ function readThumbnailColumn(filePath, { allowOversized = false } = {}) {
 function loadThumbnailForModel(filePath) {
   try {
     return readThumbnailColumn(filePath) || null;
+  } catch (error) {
+    console.error(`Failed to load thumbnail for ${filePath}:`, error);
+    return null;
+  }
+}
+
+/** loadThumbnailForModel for what shows only the first picture: the same limits, one file read. */
+function loadFirstThumbnailForModel(filePath) {
+  try {
+    return readThumbnailColumn(filePath, { first: true }) || null;
   } catch (error) {
     console.error(`Failed to load thumbnail for ${filePath}:`, error);
     return null;
@@ -89,6 +100,7 @@ module.exports = {
   applyThumbnailFlags,
   getDefaultThumbnail,
   getThumbnailImagePayload,
+  loadFirstThumbnailForModel,
   loadThumbnailForModel,
   parseThumbnails,
   readThumbnailColumn
