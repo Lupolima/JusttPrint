@@ -487,8 +487,8 @@
       el('label', { for: 'jp-fila-colecoes' }, 'Coleções da fila (uma por linha, na ordem; linhas que começam com # são ignoradas e não são guardadas)'), colecoes,
       el('label', { for: 'jp-fila-ignorar' }, 'Não completar (um link por linha; o resto da linha é comentário)'), ignorar,
       el('p', { class: 'jp-fila__acoes' }, botao, ' ', lembrete, ' ', aviso(avisoListas, 'jp-fila__aviso-listas')),
-      el('p', { class: 'jp-meta' }, stl.length ? `Só STL (${stl.length}; a fila anota sozinha e não tenta de novo):` : 'Só STL: nenhum (a fila anota sozinha os modelos sem perfil de impressão).'));
-    if (stl.length) bloco.append(el('ul', { class: 'jp-fila__so-stl' }, ...stl.map((link) => el('li', {}, el('a', { href: link, target: '_blank', rel: 'noopener', class: 'jp-link' }, link.replace(/^https:\/\/makerworld\.com\/(en|pt)\//, 'makerworld.com/'))))));
+      // Só a contagem: os links que ainda faltam baixar à mão já aparecem na lista abaixo das coleções.
+      el('p', { class: 'jp-meta' }, stl.length ? `Só STL: ${stl.length} anotados (a fila não tenta baixar de novo; os que ainda faltam aparecem abaixo das coleções).` : 'Só STL: nenhum (a fila anota sozinha os modelos sem perfil de impressão).'));
     bloco.open = listasAbertas;
     bloco.addEventListener('toggle', () => { listasAbertas = bloco.open; });
     return bloco;
@@ -651,7 +651,6 @@
     + '#jp-fila-backup .jp-fila__listas label{display:block;margin:10px 0 4px;font-weight:600}'
     + '#jp-fila-backup .jp-fila__listas textarea{display:block;width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;font:12px/1.4 ui-monospace,monospace;resize:vertical}'
     + '#jp-fila-backup .jp-fila__listas .jp-fila__acoes{margin:8px 0}'
-    + '#jp-fila-backup .jp-fila__so-stl{margin:4px 0 0;padding-left:20px;overflow-wrap:anywhere}'
     // Página da fila (#/fila): do Início do autor só fica o nosso quadro.
     + 'body.jp-fila-pagina .jp-home>:not(#jp-fila-backup){display:none!important}'
     // Para o app, #/fila é o Início, então o item "Início" vem marcado como ativo: tirar a cor de
