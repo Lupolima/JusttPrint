@@ -19,3 +19,8 @@ Se o autor mudar o `index.html` ou o trecho que o `cults.js` troca, a montagem *
 
 - Corrigir ou acrescentar uma tradução: só em `i18n/pt-BR.js` (a chave é o texto em inglês, exatamente como aparece na tela).
 - Alguns scripts só funcionam com o servidor do fork (busca por coleção, contador de cache, suporte ao Cults, fila embutida). Num servidor sem essas mudanças eles não fazem nada ou voltam ao modo simples.
+- As opções das listas com valores da biblioteca (tags, títulos, autores: `USER_VALUE_LISTS` em `i18n/i18n.js`) não são traduzidas: são dados do usuário. Só a primeira escolha da lista ("All Tags", "No change", "None") é.
+
+## Testes
+
+- `testes/listas-do-usuario.js`: as opções das listas de tags, títulos e autores não passam pelo tradutor. Sem servidor: `CHROME_PATH=/caminho/do/chrome node pt-BR/testes/listas-do-usuario.js` (precisa do `node_modules` da raiz, com o Playwright).

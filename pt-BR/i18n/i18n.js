@@ -73,8 +73,23 @@
   let translator = null;
   const applied = new WeakMap(); // nó → último texto que nós escrevemos
 
+  // Listas com os valores da biblioteca (tags, títulos, autores): as opções são dados do usuário
+  // e nunca passam pelo tradutor (uma tag "Delete" virava "Excluir"; e numa biblioteca grande
+  // são dezenas de milhares de opções, cada uma procurada no dicionário). A primeira escolha
+  // ("All Tags", "No change", "None") tem valor vazio ou __none__ e continua traduzida.
+  const USER_VALUE_LISTS = new Set([
+    'tag-filter', 'designer-select', 'title-select',                       // filtros
+    'tag-select', 'model-designer', 'model-title',                         // painel do modelo
+    'multi-tag-select', 'multi-tag-remove-select', 'multi-designer', 'multi-title', // edição múltipla
+  ]);
+
+  function userValue(el) {
+    return el.tagName === 'OPTION' && el.value !== '' && el.value !== '__none__' &&
+      !!el.parentElement && USER_VALUE_LISTS.has(el.parentElement.id);
+  }
+
   function skipElement(el) {
-    return SKIP_TAGS.has(el.tagName) || el.isContentEditable || el.hasAttribute('data-no-i18n');
+    return SKIP_TAGS.has(el.tagName) || el.isContentEditable || el.hasAttribute('data-no-i18n') || userValue(el);
   }
 
   function insideSkipped(node) {
