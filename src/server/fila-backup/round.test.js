@@ -1207,6 +1207,29 @@ test('R-organizar: only a MakerWorld collection with its real name — not a des
   );
 });
 
+test('R-organizar: the site comes from the link, not the title; a name with " by " inside stays whole', async () => {
+  const PRINTABLES = 'https://www.printables.com/@fulano_123/collections/456';
+  const w = setup({
+    organizar: true,
+    colecoes: [PRINTABLES, COL(1)],
+    remote: {
+      // a title in the MakerWorld form on another site's collection: refused by the link's site
+      [PRINTABLES]: { title: 'Collection "Vasos" by Fulano', links: [M(1)] },
+      [COL(1)]: { title: 'Collection "A" by B" by C', links: [M(2)] }
+    },
+    library: { [M(1)]: '/biblioteca/1.3mf', [M(2)]: '/biblioteca/2.3mf' },
+    details: { [M(1)]: [1, 1], [M(2)]: [1, 1] }
+  });
+  assert.strictEqual((await w.run()).fim, 'fim');
+  assert.deepStrictEqual(
+    w.callsOf('placeInCollection').map((c) => c.arg.name),
+    ['A" by B'],
+    'only the MakerWorld collection, named up to its last " by "'
+  );
+  const texts = w.texts();
+  assert.ok(texts.includes('Vasos: não é uma coleção do MakerWorld; os modelos não foram colocados em coleção'), texts.join('\n'));
+});
+
 test('R-organizar: with the real collections — made once, the 2nd round writes nothing to them; a downloaded link-only model stays in', async () => {
   const collections = require('../../core/collections');
   const { mergeOnlineModel } = require('../../core/merge-online-model');
