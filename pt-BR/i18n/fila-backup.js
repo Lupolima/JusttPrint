@@ -215,14 +215,18 @@
     // Leituras falhando em seguida: o que está na tela é a última resposta boa, e pode ser velha.
     if (modo === 'modulo' && falhas >= 2) corpo.append(el('p', { class: 'jp-fila__sem-resposta' }, `⚠️ Sem resposta do servidor desde ${hora(ultimaBoa / 1000)}. O que aparece abaixo pode estar desatualizado.`));
     corpo.append(el('p', { class: 'jp-fila__situacao' }, `${icone} ${texto}`));
+    // Verificação de robô: a conta ativa (a do aviso do Telegram) e o link logo abaixo da frase,
+    // antes das configurações; separados dela, o link ficava sozinho no meio da página.
+    if ((modo === 'modulo' ? situacaoAtual(e) : e.situacao) === 'verificacao' && e.link) {
+      const conta = (modo === 'modulo' ? fila.conta : e.conta) || '';   // no modo 'modulo' a conta vem no estado, não no painel
+      if (conta) corpo.append(el('p', {}, p ? '👤 Conta ativa: ' : '👤 Active account: ', el('strong', {}, conta)));
+      corpo.append(el('p', {}, el('a', { href: e.link, target: '_blank', rel: 'noopener', class: 'jp-link' }, p ? 'Abrir o modelo no MakerWorld' : 'Open the model on MakerWorld')));
+    }
     // no topo: a lista de coleções é longa
     if (modo === 'modulo') {
       corpo.append(blocoConfig(e));
       if (fila.podeMudar && fila.listas) corpo.append(blocoListas());
     } else corpo.append(botaoRodar(e));
-    if ((modo === 'modulo' ? situacaoAtual(e) : e.situacao) === 'verificacao' && e.link) {
-      corpo.append(el('p', {}, el('a', { href: e.link, target: '_blank', rel: 'noopener', class: 'jp-link' }, p ? 'Abrir o modelo no MakerWorld' : 'Open the model on MakerWorld')));
-    }
     const numero = (c) => (c.faltam ? (p ? `faltam ${c.faltam} de ${c.total}` : `${c.faltam} of ${c.total} left`) : (p ? `completa (${c.total})` : `complete (${c.total})`)) + stlTexto(c);
     // As suas coleções do JusttPrint primeiro (por nome, com link para a página delas); as coleções
     // da fila (as da lista de coleções) só quando nenhuma das suas já tem os mesmos modelos.
