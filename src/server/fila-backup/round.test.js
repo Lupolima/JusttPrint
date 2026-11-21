@@ -1044,7 +1044,7 @@ test('STL-only also counts in the library collections; { signIn: true } without 
 test('R-organizar: setting off (the default) → no collection is touched and the links are checked once', async () => {
   const w = setup({
     colecoes: [COL(1)],
-    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2)] } },
+    remote: { [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1), M(2)] } },
     library: { [M(1)]: '/biblioteca/1.3mf', [M(2)]: 'url::' + M(2) },
     details: { [M(1)]: [1, 1] }
   });
@@ -1096,7 +1096,7 @@ test('R-organizar: nothing downloaded → the links are not checked again; a mad
   const w = setup({
     organizar: true,
     colecoes: [COL(1), COL(2)],
-    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] }, [COL(2)]: { title: 'Exemplo 2', links: [M(2)] } },
+    remote: { [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1)] }, [COL(2)]: { title: 'Collection "Exemplo 2" by Fulano', links: [M(2)] } },
     library: { [M(1)]: '/biblioteca/1.3mf', [M(2)]: '/biblioteca/2.3mf' },
     details: { [M(1)]: [1, 1], [M(2)]: [1, 1] },
     place: (/** @type {string} */ name) =>
@@ -1124,9 +1124,9 @@ test('R-organizar: a failure or a smart collection with the name is logged and t
     organizar: true,
     colecoes: [COL(1), COL(2), COL(3)],
     remote: {
-      [COL(1)]: { title: 'Exemplo 1', links: [M(1)] },
-      [COL(2)]: { title: 'Exemplo 2', links: [M(2)] },
-      [COL(3)]: { title: 'Exemplo 3', links: [M(3)] }
+      [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1)] },
+      [COL(2)]: { title: 'Collection "Exemplo 2" by Fulano', links: [M(2)] },
+      [COL(3)]: { title: 'Collection "Exemplo 3" by Fulano', links: [M(3)] }
     },
     library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2), [M(3)]: 'url::' + M(3) },
     imports: { [M(1)]: [{ status: 'exists', warning: NO_PROFILE_WARNING }], [M(2)]: [{ status: 'exists', warning: NO_PROFILE_WARNING }] },
@@ -1158,7 +1158,10 @@ test('R-organizar: a round that stops in the middle of a collection (limit) stil
   const w = setup({
     organizar: true,
     colecoes: [COL(1), COL(2)],
-    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2), M(3)] }, [COL(2)]: { title: 'Exemplo 2', links: [M(4)] } },
+    remote: {
+      [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1), M(2), M(3)] },
+      [COL(2)]: { title: 'Collection "Exemplo 2" by Fulano', links: [M(4)] }
+    },
     library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2), [M(3)]: '/biblioteca/3.3mf', [M(4)]: '/biblioteca/4.3mf' },
     accounts: ACCOUNTS.slice(0, 1),
     imports: { [M(2)]: [{ status: 'exists', warning: LIMIT_WARNING }] }
@@ -1169,6 +1172,39 @@ test('R-organizar: a round that stops in the middle of a collection (limit) stil
     [['Exemplo 1', ['/biblioteca/3.3mf', '/biblioteca/900001/900001.3mf', 'url::' + M(2)]]]
   );
   assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).situacao, 'limite', 'the stop stays what the page shows');
+});
+
+test('R-organizar: only a MakerWorld collection with its real name — not a designer list, not a collection without a title', async () => {
+  const DESIGNER = 'https://makerworld.com/en/@fulano';
+  const w = setup({
+    organizar: true,
+    colecoes: [DESIGNER, COL(1), COL(2), COL(3)],
+    remote: {
+      [DESIGNER]: { title: 'Models by Fulano', links: [M(1)] },
+      [COL(1)]: { title: 'MakerWorld collection', links: [M(2)] },
+      [COL(2)]: { title: 'MakerWorld collection', links: [M(3)] },
+      [COL(3)]: { title: 'Collection "Exemplo 3"', links: [M(4)] }
+    },
+    library: { [M(1)]: '/biblioteca/1.3mf', [M(2)]: '/biblioteca/2.3mf', [M(3)]: '/biblioteca/3.3mf', [M(4)]: '/biblioteca/4.3mf' },
+    details: { [M(1)]: [1, 1], [M(2)]: [1, 1], [M(3)]: [1, 1], [M(4)]: [1, 1] }
+  });
+  assert.strictEqual((await w.run()).fim, 'fim');
+  assert.deepStrictEqual(
+    w.callsOf('placeInCollection').map((c) => c.arg.name),
+    ['Exemplo 3'],
+    'the title without " by …" too'
+  );
+  const texts = w.texts();
+  assert.ok(texts.includes('Models by Fulano: não é uma coleção do MakerWorld; os modelos não foram colocados em coleção'), texts.join('\n'));
+  assert.strictEqual(
+    texts.filter((line) => line === 'MakerWorld collection: o MakerWorld não deu o nome da coleção; os modelos não foram colocados em coleção').length,
+    2
+  );
+  const painel = /** @type {any} */ (tables.readState(w.db)).painel;
+  assert.deepStrictEqual(
+    painel.colecoes.map((/** @type {any} */ c) => c.organizados),
+    [undefined, undefined, undefined, 1]
+  );
 });
 
 test('R-organizar: with the real collections — made once, the 2nd round writes nothing to them; a downloaded link-only model stays in', async () => {
@@ -1189,7 +1225,7 @@ test('R-organizar: with the real collections — made once, the 2nd round writes
   w = setup({
     organizar: true,
     colecoes: [COL(1)],
-    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1), M(2)] } },
+    remote: { [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1), M(2)] } },
     library: { [M(1)]: '/biblioteca/1.3mf', [M(2)]: 'url::' + M(2) },
     details: { [M(1)]: [1, 1], [M(2)]: [1, 1] },
     imports: { [M(2)]: [{ status: 'exists', warning: LIMIT_WARNING }] },

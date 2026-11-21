@@ -77,6 +77,16 @@ test('an existing collection is found ignoring case and extra spaces; nothing is
   assert.deepStrictEqual(memberIds(db, mine.id), [1, 2], 'the one already there stays');
 });
 
+test('two collections with the same name but spacing: the one with exactly this name wins', () => {
+  const db = newDb();
+  collections.ensureCollectionsSchema(db);
+  // an older name kept with a double space (the core cleans names it saves; one made elsewhere may not be)
+  db.prepare("INSERT INTO collections (name, created_at, updated_at) VALUES ('Vasos  e Potes', 'x', 'x')").run();
+  const exact = collections.createCollection(db, { name: 'Vasos e Potes' }, T0);
+  const r = placeInCollection(db, 'Vasos e Potes', ['/lib/1/um.3mf'], T1);
+  assert.deepStrictEqual([r.id, r.created, r.added], [exact.id, false, 1]);
+});
+
 test('a smart collection with the name: not used, no other made, nothing written', () => {
   const db = newDb();
   collections.createCollection(db, { name: 'Exemplo 1', smart: { filters: { searchTerm: 'x' } } }, T0);

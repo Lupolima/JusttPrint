@@ -13,6 +13,7 @@
 
 const tables = require('./tables');
 const { logStamp } = require('./schedule');
+const { parseListLink } = require('../../core/link-import');
 
 const BETWEEN_MODELS_MS = 90_000;
 const IMPORT_TIMEOUT_MS = 900_000;
@@ -66,6 +67,24 @@ function modelNumber(text) {
 
 /** "Same model" is compared by number; a link without one by its text. @param {string} link */
 const keyOf = (link) => modelNumber(link) ?? link;
+
+/**
+ * The name of a MakerWorld collection, for the `organizar` setting: from a MakerWorld collection link
+ * (its type, not the title's text) whose title (link-lists.js) is 'Collection "<name>"', with or
+ * without ' by <creator>'. Otherwise why not: a designer's list or another site ("Models by …"), or a
+ * collection MakerWorld gave no title for (the stand-in "MakerWorld collection" would join them all).
+ * @param {string} link @param {string} title
+ * @returns {{ name: string } | { why: 'tipo' | 'sem nome' }}
+ */
+function makerWorldCollectionName(link, title) {
+  const list = parseListLink(link);
+  if (!list || list.site !== 'makerworld' || list.kind !== 'collection') return { why: 'tipo' };
+  const start = 'Collection "'.length;
+  const text = String(title || '');
+  const end = !text.startsWith('Collection "') ? -1 : text.includes('" by ') ? text.lastIndexOf('" by ') : text.endsWith('"') ? text.length - 1 : -1;
+  const name = end >= start ? text.slice(start, end).trim() : '';
+  return name ? { name } : { why: 'sem nome' };
+}
 
 /** @param {string} text */
 const isLoginText = (text) => text.includes(SIGNIN_EXPIRED) || text.includes(SIGN_IN);
@@ -354,23 +373,31 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
    * link-only; not the ignored ones) go into the library collection with its name. Looked up again
    * after a download, whose model now has other paths. Never throws: a failure is logged and the
    * round goes on. No stop is checked inside it, so a collection is never written half.
+   * Only a MakerWorld collection with its real name (makerWorldCollectionName); others are logged.
    * @param {any} conta the panel line
+   * @param {string} title the list's title, as link-lists.js gives it
    * @param {string[]} links
    * @param {any[]} seen what checkLinks said before the downloads
    * @param {boolean} downloaded
    */
-  const organize = async (conta, links, seen, downloaded) => {
+  const organize = async (conta, title, links, seen, downloaded) => {
     try {
+      const found = makerWorldCollectionName(conta.link, title);
+      if (!('name' in found)) {
+        const why = found.why === 'tipo' ? 'não é uma coleção do MakerWorld' : 'o MakerWorld não deu o nome da coleção';
+        say(`${conta.titulo}: ${why}; os modelos não foram colocados em coleção`);
+        return;
+      }
       const now = downloaded ? ((await actions.checkLinks(links.join('\n'))) || {}).links || [] : seen;
       const paths = [
         ...new Set(now.filter((/** @type {any} */ v) => v.existing && !ignored.has(keyOf(v.url))).map((/** @type {any} */ v) => String(v.existing.filePath)))
       ];
       if (!paths.length) return;
-      const r = (await actions.placeInCollection(conta.titulo, paths)) || {};
+      const r = (await actions.placeInCollection(found.name, paths)) || {};
       conta.organizados = Number(r.added) || 0;
       publish();
       if (r.smart) say(`${conta.titulo}: o nome é de uma coleção inteligente; os modelos não foram colocados nela`);
-      else if (conta.organizados) say(`${r.name || conta.titulo}: ${conta.organizados} modelos colocados na coleção${r.created ? ' (coleção criada)' : ''}`);
+      else if (conta.organizados) say(`${r.name || found.name}: ${conta.organizados} modelos colocados na coleção${r.created ? ' (coleção criada)' : ''}`);
     } catch (error) {
       const mensagem = String((error && /** @type {any} */ (error).message) || error);
       console.error(`[Fila] não consegui colocar os modelos de ${conta.titulo} na coleção:`, mensagem);
@@ -472,7 +499,7 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
         }
       } finally {
         // also when the round ends in this collection (limit, robot check, stop): what is here goes in
-        if (organizar) await organize(conta, links, seen, baixados !== before);
+        if (organizar) await organize(conta, rawTitle, links, seen, baixados !== before);
       }
     }
 
