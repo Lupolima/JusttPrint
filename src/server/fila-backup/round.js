@@ -35,10 +35,12 @@ const NO_PROFILE = 'no print profile';
  *   importLink(url: string): Promise<{ status?: string, warning?: string | null, saved?: string[], name?: string | null } | null>,
  *   siteDetails(url: string): Promise<{ details?: { profiles?: unknown[] }, downloads?: unknown[] } | null>,
  *   downloadProfiles(url: string): Promise<{ result: { saved?: string[], warning?: string | null, signIn?: boolean, error?: string } | null, error?: string } | null>,
- *   modelReferences(): any
+ *   modelReferences(): any,
+ *   placeInCollection(name: string, filePaths: string[]): any
  * }} QueueActions  accounts → [{ account, name, active }]; libraryCollections → [{ id, name, smart }];
  *   collectionModels → [{ filePath, source }]; checkLinks → { links: [{ url, existing: { filePath } | null }] };
- *   modelReferences → [{ id, filePath }]. Any of them may answer directly or with a promise.
+ *   modelReferences → [{ id, filePath }]; placeInCollection → { name, created, added, smart } (organize.js).
+ *   Any of them may answer directly or with a promise.
  * @typedef {{ now(): number, sleep(ms: number, signal?: AbortSignal): Promise<void> }} QueueClock
  *   `sleep` with a signal: once aborted, the timer is dropped (the promise may never settle).
  * @typedef {'fim' | 'limite' | 'verificacao' | 'parada' | 'erro'} RoundEndName
@@ -84,6 +86,7 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
   // round count from the next one. Until then (and if reading fails) these are the empty defaults.
   /** @type {string | null} */
   let fuso = null;
+  let organizar = false;
   /** @type {{ colecoes: string[] }} */
   let lists = { colecoes: [] };
   /** @type {Record<string, number>} */
@@ -346,9 +349,42 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
     await wait();
   };
 
+  /**
+   * The `organizar` setting: a queued collection's models that are in the library (with files or
+   * link-only; not the ignored ones) go into the library collection with its name. Looked up again
+   * after a download, whose model now has other paths. Never throws: a failure is logged and the
+   * round goes on. No stop is checked inside it, so a collection is never written half.
+   * @param {any} conta the panel line
+   * @param {string[]} links
+   * @param {any[]} seen what checkLinks said before the downloads
+   * @param {boolean} downloaded
+   */
+  const organize = async (conta, links, seen, downloaded) => {
+    try {
+      const now = downloaded ? ((await actions.checkLinks(links.join('\n'))) || {}).links || [] : seen;
+      const paths = [
+        ...new Set(now.filter((/** @type {any} */ v) => v.existing && !ignored.has(keyOf(v.url))).map((/** @type {any} */ v) => String(v.existing.filePath)))
+      ];
+      if (!paths.length) return;
+      const r = (await actions.placeInCollection(conta.titulo, paths)) || {};
+      conta.organizados = Number(r.added) || 0;
+      publish();
+      if (r.smart) say(`${conta.titulo}: o nome é de uma coleção inteligente; os modelos não foram colocados nela`);
+      else if (conta.organizados) say(`${r.name || conta.titulo}: ${conta.organizados} modelos colocados na coleção${r.created ? ' (coleção criada)' : ''}`);
+    } catch (error) {
+      const mensagem = String((error && /** @type {any} */ (error).message) || error);
+      console.error(`[Fila] não consegui colocar os modelos de ${conta.titulo} na coleção:`, mensagem);
+      try {
+        say(`${conta.titulo}: não consegui colocar os modelos na coleção: ${mensagem}`);
+      } catch {
+        /* the server log above has it */
+      }
+    }
+  };
+
   /** The whole round; ends early by throwing RoundEnd. */
   const body = async () => {
-    ({ fuso } = tables.readConfig(db));
+    ({ fuso, organizar } = tables.readConfig(db));
     const read = tables.readLists(db);
     lists = read;
     use = tables.readAccountUse(db);
@@ -427,10 +463,16 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
       painel.colecoes.push(conta);
       publish({ situacao: pending.length ? 'baixando' : 'conferindo' });
       if (pending.length) say(`${rawTitle}: ${pending.length} de ${links.length} sem arquivo`);
-      for (const link of pending) await downloadLink(link, conta);
-      for (const v of seen) {
-        if (!hasFile(v) || ignored.has(keyOf(v.url)) || soStl.has(keyOf(v.url))) continue;
-        await completeModel(v.url);
+      const before = baixados;
+      try {
+        for (const link of pending) await downloadLink(link, conta);
+        for (const v of seen) {
+          if (!hasFile(v) || ignored.has(keyOf(v.url)) || soStl.has(keyOf(v.url))) continue;
+          await completeModel(v.url);
+        }
+      } finally {
+        // also when the round ends in this collection (limit, robot check, stop): what is here goes in
+        if (organizar) await organize(conta, links, seen, baixados !== before);
       }
     }
 

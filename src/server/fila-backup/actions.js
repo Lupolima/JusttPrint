@@ -14,6 +14,8 @@ const { ipcMain } = require('../runtime');
 const account = require('../makerworld-account');
 const siteDetails = require('../site-details');
 const { checkLinks } = require('../link-import');
+const events = require('../events');
+const { placeInCollection } = require('./organize');
 
 /** The caller a handler sees: nobody's browser (progress goes to every browser), no interface language. */
 const caller = () => ({ sender: { send() {} }, wsClient: null, user: null, language: null, fromNetwork: false });
@@ -48,6 +50,12 @@ module.exports = {
     }
   },
   modelReferences: () => database.db.prepare('SELECT id, filePath FROM models').all(),
+  /** The `organizar` setting; open pages redraw their collections when one changed (as ipc/collections.js). */
+  placeInCollection: (name, filePaths) => {
+    const result = placeInCollection(database.db, name, filePaths);
+    if (result.created || result.added) events.broadcast('collections-changed');
+    return result;
+  },
   /** Forgets the 30-minute pause that follows a robot check (Run now: a person says it is solved). */
   resetCaptchaPause: () => siteDetails.resetCaptchaPause()
 };

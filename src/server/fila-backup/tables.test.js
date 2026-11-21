@@ -58,8 +58,20 @@ test('defaults without any saved configuration: off, hourly, no window, no zone'
     fuso: null,
     proxima: null,
     ultimaInicio: null,
-    importadoEm: null
+    importadoEm: null,
+    organizar: false
   });
+});
+
+test('organizar (put the models in the collection named as on MakerWorld): off by default, saved alone, refused when not yes/no', () => {
+  const db = newDb();
+  tables.saveConfig(db, { ligada: true, intervaloMin: 120 });
+  assert.strictEqual(tables.saveConfig(db, { organizar: true }).organizar, true);
+  assert.deepStrictEqual([tables.readConfig(db).ligada, tables.readConfig(db).intervaloMin], [true, 120], 'the other settings stay');
+  assert.strictEqual(tables.saveConfig(db, { ligada: false }).organizar, true, 'stays when not mentioned');
+  assert.strictEqual(tables.saveConfig(db, { organizar: false }).organizar, false);
+  assert.throws(() => tables.saveConfig(db, /** @type {any} */ ({ organizar: 'sim', ligada: true })), /organizar/i);
+  assert.deepStrictEqual([tables.readConfig(db).organizar, tables.readConfig(db).ligada], [false, false], 'nothing stored');
 });
 
 test('saveConfig stores and returns the configuration, keeping what is not mentioned', () => {
@@ -248,7 +260,8 @@ test('invalid stored values read as the defaults', () => {
     ['janela_fim', '06:00'],
     ['fuso', 'Lua/Marte'],
     ['proxima', 'abc'],
-    ['ligada', 'talvez']
+    ['ligada', 'talvez'],
+    ['organizar', 'talvez']
   ])
     put.run(k, v);
   assert.deepStrictEqual(tables.readConfig(db), {
@@ -258,7 +271,8 @@ test('invalid stored values read as the defaults', () => {
     fuso: null,
     proxima: null,
     ultimaInicio: null,
-    importadoEm: null
+    importadoEm: null,
+    organizar: false
   });
   put.run('janela_inicio2', 'x');
   db.prepare("UPDATE jp_fila_config SET valor = '22:00' WHERE chave = 'janela_inicio'").run();

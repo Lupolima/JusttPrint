@@ -547,7 +547,7 @@ test('M-tabelas: a restored database without the queue tables gets them on the n
   assert.strictEqual(tablesOf(), 0);
   const status = await t.queue.status(admin.user);
   assert.strictEqual(tablesOf(), 6);
-  assert.deepStrictEqual(status.config, { ligada: false, intervaloMin: 60, janela: null, fuso: null });
+  assert.deepStrictEqual(status.config, { ligada: false, intervaloMin: 60, janela: null, fuso: null, organizar: false });
   assert.deepStrictEqual([status.situacao, status.painel, status.proxima], [null, null, null]);
   assert.deepStrictEqual(status.listas, { colecoes: [], ignorar: [], soStl: [] });
   await t.clock.runUntil(t.boot + 2 * HOUR);
@@ -680,8 +680,17 @@ test('saving the settings sets the next round: at least 1 min away, one interval
   assert.strictEqual((await t.queue.status(null)).proxima, boot + 65 * MIN);
   t.queue.saveSettings({ janela: { inicio: '22:00', fim: '06:00' }, fuso: ZONE });
   assert.strictEqual((await t.queue.status(null)).proxima, at('2026-11-15T01:00:00Z'));
-  assert.deepStrictEqual((await t.queue.status(null)).config, { ligada: true, intervaloMin: 60, janela: { inicio: '22:00', fim: '06:00' }, fuso: ZONE });
-  // only the four settings of the page are taken
+  assert.deepStrictEqual((await t.queue.status(null)).config, {
+    ligada: true,
+    intervaloMin: 60,
+    janela: { inicio: '22:00', fim: '06:00' },
+    fuso: ZONE,
+    organizar: false
+  });
+  t.queue.saveSettings({ organizar: true });
+  assert.strictEqual((await t.queue.status(null)).config.organizar, true);
+  assert.strictEqual(tables.readConfig(t.db).ligada, true, 'the others stay');
+  // only the five settings of the page are taken
   t.queue.saveSettings(/** @type {any} */ ({ importadoEm: 5, proxima: 7, janela: null }));
   assert.strictEqual(tables.readConfig(t.db).importadoEm, null);
   assert.strictEqual(tables.readConfig(t.db).proxima, boot + 65 * MIN);
@@ -763,7 +772,8 @@ test('M-acoes: the handlers answer the page through the started queue (singleton
     assert.strictEqual(tables.readConfig(t.db).ligada, false);
   }
   const saved = await handler('fila-salvar-config')(admin, { ligada: true, intervaloMin: 120, janela: { inicio: '08:00', fim: '18:00' }, fuso: ZONE });
-  assert.deepStrictEqual(saved.config, { ligada: true, intervaloMin: 120, janela: { inicio: '08:00', fim: '18:00' }, fuso: ZONE });
+  assert.deepStrictEqual(saved.config, { ligada: true, intervaloMin: 120, janela: { inicio: '08:00', fim: '18:00' }, fuso: ZONE, organizar: false });
+  await assert.rejects(() => handler('fila-salvar-config')(admin, { organizar: 'sim' }), /organizar/);
   assert.strictEqual(saved.proxima, at('2026-11-14T11:00:00Z'), '08:00 in the zone');
   await handler('fila-salvar-config')(admin, { ligada: false });
 

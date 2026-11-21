@@ -215,7 +215,7 @@ function createQueue({ clock = realClock, actions = require('./actions'), bootMs
       rodando: !!running,
       manual: !!running && running.manual,
       pendurado: !!hung,
-      config: { ligada: config.ligada, intervaloMin: config.intervaloMin, janela: config.janela, fuso: config.fuso },
+      config: { ligada: config.ligada, intervaloMin: config.intervaloMin, janela: config.janela, fuso: config.fuso, organizar: config.organizar },
       // when the clock will really start the next round (null: off, or no minute inside the window)
       proxima: config.ligada ? schedule.nextInsideWindow(Math.max(config.proxima ?? now, bootMs + STARTUP_QUIET_MS), config.janela, config.fuso) : null,
       contas: ((await actions.accounts()) || []).length,
@@ -227,11 +227,11 @@ function createQueue({ clock = realClock, actions = require('./actions'), bootMs
   /**
    * Saves the page's settings (refused as a whole when one is invalid) and sets the next round.
    * Never stops a round in progress.
-   * @param {{ ligada?: boolean, intervaloMin?: number, janela?: { inicio: string, fim: string } | null, fuso?: string | null }} changes
+   * @param {{ ligada?: boolean, intervaloMin?: number, janela?: { inicio: string, fim: string } | null, fuso?: string | null, organizar?: boolean }} changes
    */
-  const saveSettings = ({ ligada, intervaloMin, janela, fuso }) => {
+  const saveSettings = ({ ligada, intervaloMin, janela, fuso, organizar }) => {
     const db = database.db;
-    const config = tables.saveConfig(db, { ligada, intervaloMin, janela, fuso });
+    const config = tables.saveConfig(db, { ligada, intervaloMin, janela, fuso, organizar });
     tables.setRunTimes(db, { proxima: schedule.nextRun({ agora: clock.now(), ...config, subida: bootMs, aoSalvar: true }) });
   };
 

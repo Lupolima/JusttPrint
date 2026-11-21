@@ -20,6 +20,7 @@ const { initializeDatabase } = require('../../core/db-init');
 const collections = require('../../core/collections');
 const { ipcMain } = require('../runtime');
 const siteDetails = require('../site-details');
+const events = require('../events');
 const actions = require('./actions');
 
 /** @type {{ name: string, fn: () => Promise<void> | void }[]} */
@@ -41,6 +42,7 @@ test('it has every action the round calls, and Run now’s', () => {
     'libraryCollections',
     'listLinks',
     'modelReferences',
+    'placeInCollection',
     'resetCaptchaPause',
     'siteDetails'
   ]);
@@ -128,6 +130,33 @@ test('downloading goes through the page’s own handlers, as a caller that is no
   assert.match(String((await actions.downloadProfiles(LINK))?.error), /makerworld-download não existe/);
   ipcMain.removeHandler('import-model-link');
   assert.throws(() => actions.importLink(LINK), /import-model-link não existe/);
+});
+
+test('placeInCollection on the real library: made by name, models in, open pages told only when something changed', () => {
+  const db = database.db;
+  const add = db.prepare('INSERT INTO models (filePath, fileName, source) VALUES (?, ?, ?)');
+  add.run('/biblioteca/900005/900005.3mf', '900005.3mf', 'https://makerworld.com/en/models/900005');
+  add.run('url::https://makerworld.com/en/models/900006', 'Modelo 900006', null);
+  const paths = ['/biblioteca/900005/900005.3mf', 'url::https://makerworld.com/en/models/900006'];
+  /** @type {string[]} */
+  const told = [];
+  events.setBroadcaster((/** @type {string} */ channel) => told.push(channel), null);
+  try {
+    const made = actions.placeInCollection('Exemplo 5', paths);
+    assert.deepStrictEqual([made.name, made.created, made.added, made.smart], ['Exemplo 5', true, 2, false]);
+    assert.deepStrictEqual(
+      collections
+        .getCollection(db, made.id)
+        .models.map((/** @type {any} */ m) => m.filePath)
+        .sort(),
+      paths
+    );
+    assert.deepStrictEqual(told, ['collections-changed']);
+    assert.strictEqual(actions.placeInCollection('EXEMPLO 5', paths).added, 0);
+    assert.deepStrictEqual(told, ['collections-changed'], 'nothing changed: nobody told');
+  } finally {
+    events.setBroadcaster(null, null);
+  }
 });
 
 test('resetCaptchaPause forgets the pause after a robot check', () => {

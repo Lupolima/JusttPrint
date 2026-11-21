@@ -37,7 +37,8 @@ function ensureTables(db) {
 
 /**
  * @typedef {{ inicio: string, fim: string }} Janela
- * @typedef {{ ligada: boolean, intervaloMin: number, janela: Janela | null, fuso: string | null, proxima: number | null, ultimaInicio: number | null, importadoEm: number | null }} Config
+ * @typedef {{ ligada: boolean, intervaloMin: number, janela: Janela | null, fuso: string | null, proxima: number | null, ultimaInicio: number | null, importadoEm: number | null, organizar: boolean }} Config
+ *   `organizar`: each queued collection's models also go into the library collection with its name (round.js).
  */
 
 /**
@@ -71,7 +72,8 @@ function readConfig(db) {
     fuso: isValidZone(raw.fuso) ? raw.fuso : null,
     proxima: toNumberOrNull(raw.proxima),
     ultimaInicio: toNumberOrNull(raw.ultima_inicio),
-    importadoEm: toNumberOrNull(raw.importado_em)
+    importadoEm: toNumberOrNull(raw.importado_em),
+    organizar: raw.organizar === '1'
   };
 }
 
@@ -79,7 +81,7 @@ function readConfig(db) {
  * Validates every change first, then stores them all in one transaction. A refused call stores
  * nothing. Keys not mentioned stay as they are; `janela: null` and `fuso: null` remove the setting.
  * @param {import('better-sqlite3').Database} db
- * @param {{ ligada?: boolean, intervaloMin?: number, janela?: Janela | null, fuso?: string | null, importadoEm?: number }} changes
+ * @param {{ ligada?: boolean, intervaloMin?: number, janela?: Janela | null, fuso?: string | null, importadoEm?: number, organizar?: boolean }} changes
  * @returns {Config}
  */
 function saveConfig(db, changes) {
@@ -89,6 +91,10 @@ function saveConfig(db, changes) {
   if (changes.ligada !== undefined) {
     if (typeof changes.ligada !== 'boolean') throw new Error('O valor de "ligada" precisa ser sim ou não.');
     writes.push(['ligada', changes.ligada ? '1' : '0']);
+  }
+  if (changes.organizar !== undefined) {
+    if (typeof changes.organizar !== 'boolean') throw new Error('O valor de "organizar" precisa ser sim ou não.');
+    writes.push(['organizar', changes.organizar ? '1' : '0']);
   }
   if (changes.intervaloMin !== undefined) {
     if (!VALID_INTERVALS.includes(changes.intervaloMin)) throw new Error('O intervalo precisa ser 30 min, 1 h, 2 h, 4 h ou 6 h.');

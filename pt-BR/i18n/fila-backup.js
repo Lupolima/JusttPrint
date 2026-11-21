@@ -5,7 +5,8 @@
 //   fila-estado        (qualquer conta)   o painel, a situação, as configurações, a próxima rodada
 //   fila-rodar-agora   (editor ou admin)  começa uma rodada já, mesmo desligada ou fora do horário
 //   fila-parar         (admin)            a rodada para depois do modelo em andamento
-//   fila-salvar-config (admin)            ligada, intervalo, "só neste horário" e o fuso do navegador
+//   fila-salvar-config (admin)            ligada, intervalo, "só neste horário", o fuso do navegador e
+//                                         organizar (colocar os modelos na coleção com o nome do MakerWorld)
 //   fila-salvar-listas (admin)            coleções da fila e links a não completar
 // e desenha: a situação e o motivo de ter parado, o bloco "Configurações da fila", as "Listas",
 // quantos modelos faltam por coleção, o último baixado e a próxima rodada. Textos novos só em
@@ -76,7 +77,7 @@
     }
   }
 
-  // O quadro da fila: { situacao, quando, inicio, colecoes: [{titulo, link, total, faltam, coberta_por?}],
+  // O quadro da fila: { situacao, quando, inicio, colecoes: [{titulo, link, total, faltam, coberta_por?, organizados?}],
   // minhas: [{titulo, id, total, faltam, so_stl}] (as coleções do próprio JusttPrint),
   // links: {total, faltam, sem_colecao?} | null, baixados, ultimo: {link, nome, quando} | null, link }.
   // No modo 'modulo' o mesmo quadro vem em fila.painel (null enquanto a fila nunca rodou).
@@ -236,10 +237,12 @@
       el('tr', classeLinha(c),
         el('td', {}, el('a', { href: '#/collections/' + encodeURIComponent(c.id), class: 'jp-link' }, c.titulo)),
         el('td', { class: 'jp-fila__num' }, numero(c))));
+    // organizados: quantos a rodada colocou na coleção com o mesmo nome (opção das Configurações)
+    const organizadosTexto = (c) => (c.organizados ? (p ? ` · +${c.organizados} na coleção` : ` · +${c.organizados} in the collection`) : '');
     for (const c of (e.colecoes || []).filter((c) => !(e.minhas && c.coberta_por))) {
       linhas.push(el('tr', classeLinha(c),
         el('td', {}, el('a', { href: c.link, target: '_blank', rel: 'noopener', class: 'jp-link' }, c.titulo)),
-        el('td', { class: 'jp-fila__num' }, numero(c))));
+        el('td', { class: 'jp-fila__num' }, numero(c) + organizadosTexto(c))));
     }
     // Só link e fora de qualquer coleção sua (sem a contagem nova: todos os só link, como antes).
     const semColecao = e.links && (e.minhas ? e.links.sem_colecao : e.links.faltam);
@@ -324,10 +327,10 @@
     // conhece pelo papel da conta logada.
     const podeRodar = pode || papel === 'editor';
     const j = f.config.janela;
-    const salvo = { ligada: !!f.config.ligada, intervaloMin: f.config.intervaloMin, soHorario: !!j, inicio: j ? j.inicio : '22:00', fim: j ? j.fim : '06:00' };
+    const salvo = { ligada: !!f.config.ligada, intervaloMin: f.config.intervaloMin, soHorario: !!j, inicio: j ? j.inicio : '22:00', fim: j ? j.fim : '06:00', organizar: !!f.config.organizar };
     const c = rasc || salvo;
     // Igual ao que está salvo? (sem "só neste horário", as horas não contam)
-    const igual = (v) => v.ligada === salvo.ligada && v.intervaloMin === salvo.intervaloMin && v.soHorario === salvo.soHorario && (!v.soHorario || (v.inicio === salvo.inicio && v.fim === salvo.fim));
+    const igual = (v) => v.ligada === salvo.ligada && v.organizar === salvo.organizar && v.intervaloMin === salvo.intervaloMin && v.soHorario === salvo.soHorario && (!v.soHorario || (v.inicio === salvo.inicio && v.fim === salvo.fim));
     const lembrete = naoSalvo('jp-fila__nao-salvo-config', !!rasc);
 
     const ligada = el('input', { type: 'checkbox', id: 'jp-fila-ligada' });
@@ -340,13 +343,15 @@
     inicio.value = c.inicio;
     const fim = el('input', { type: 'time', id: 'jp-fila-fim', 'aria-label': 'Fim do horário' });
     fim.value = c.fim;
-    const campos = [ligada, intervalo, soHorario, inicio, fim];
+    const organizar = el('input', { type: 'checkbox', id: 'jp-fila-organizar' });
+    organizar.checked = !!c.organizar;
+    const campos = [ligada, intervalo, soHorario, inicio, fim, organizar];
     const travar = () => { for (const campo of campos) campo.disabled = !pode; if (!soHorario.checked) inicio.disabled = fim.disabled = true; };
     travar();
     // O que está na tela vira rascunho: o quadro é redesenhado a cada leitura e não pode apagar
     // o que a pessoa mexeu e ainda não salvou.
     const mexeu = () => {
-      const v = { ligada: ligada.checked, intervaloMin: Number(intervalo.value), soHorario: soHorario.checked, inicio: inicio.value, fim: fim.value };
+      const v = { ligada: ligada.checked, intervaloMin: Number(intervalo.value), soHorario: soHorario.checked, inicio: inicio.value, fim: fim.value, organizar: organizar.checked };
       rasc = igual(v) ? null : v;                       // voltou ao que está salvo: não há o que salvar
       lembrete.hidden = !rasc;                          // na hora, sem redesenhar (o cursor fica onde está)
       avisoConfig = null;                               // o "Salvo." de antes não vale para o que mudou agora
@@ -366,6 +371,9 @@
       el('label', {}, soHorario, ' Só neste horário'),
       el('span', { class: 'jp-fila__horas' }, 'das ', inicio, ' às ', fim),
       el('span', { class: 'jp-meta jp-fila__fuso' }, fusoTexto + outroFuso)));
+    bloco.append(el('div', { class: 'jp-fila__campo' },
+      el('label', { class: 'jp-fila__longo' }, organizar, ' Colocar os modelos na coleção com o mesmo nome do MakerWorld'),
+      el('span', { class: 'jp-meta' }, 'Depois de cada coleção da fila, os modelos dela que estão na biblioteca (inclusive os só como link) entram na coleção com o mesmo nome, criada se não existir. Nada sai de coleção nenhuma.')));
     bloco.append(el('p', { class: 'jp-fila__proxima' }, el('strong', {}, 'Próxima rodada: '), proximaTexto(e)));
 
     const acoes = el('p', { class: 'jp-fila__acoes' });
@@ -408,12 +416,12 @@
     if (pode) {
       const botao = el('button', { type: 'button', class: 'jp-fila__botao jp-fila__salvar' }, 'Salvar');
       botao.addEventListener('click', async () => {
-        const v = { ligada: ligada.checked, intervaloMin: Number(intervalo.value), soHorario: soHorario.checked, inicio: inicio.value, fim: fim.value };
+        const v = { ligada: ligada.checked, intervaloMin: Number(intervalo.value), soHorario: soHorario.checked, inicio: inicio.value, fim: fim.value, organizar: organizar.checked };
         // As recusas do servidor que dá para ver daqui, com as mesmas frases dele.
         if (v.soHorario && (!v.inicio || !v.fim)) avisoConfig = { tipo: 'erro', texto: 'O horário precisa estar no formato HH:MM (de 00:00 a 23:59).' };
         else if (v.soHorario && v.inicio === v.fim) avisoConfig = { tipo: 'erro', texto: 'O início e o fim do horário não podem ser iguais.' };
         else {
-          avisoConfig = await salvar('fila-salvar-config', { ligada: v.ligada, intervaloMin: v.intervaloMin, janela: v.soHorario ? { inicio: v.inicio, fim: v.fim } : null, fuso: FUSO }, botao, 'Salvo.');
+          avisoConfig = await salvar('fila-salvar-config', { ligada: v.ligada, intervaloMin: v.intervaloMin, janela: v.soHorario ? { inicio: v.inicio, fim: v.fim } : null, fuso: FUSO, organizar: v.organizar }, botao, 'Salvo.');
           if (avisoConfig.tipo === 'ok') rasc = null;
           apagarConfig();
         }
@@ -635,6 +643,7 @@
     + '#jp-fila-backup .jp-fila__subtitulo{margin:0 0 8px;font-size:1em;font-weight:700}'
     + '#jp-fila-backup .jp-fila__campo{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 0 8px}'
     + '#jp-fila-backup .jp-fila__campo label{font-weight:600;white-space:nowrap}'
+    + '#jp-fila-backup .jp-fila__campo label.jp-fila__longo{white-space:normal}'
     + '#jp-fila-backup .jp-fila__campo .jp-meta{flex:1 1 240px;min-width:0}'
     + '#jp-fila-backup .jp-fila__horas{white-space:nowrap}'
     + '#jp-fila-backup .jp-fila__config select,#jp-fila-backup .jp-fila__config input[type=time]{width:auto;display:inline-block;padding:3px 6px;border-radius:6px;border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;font:inherit}'
