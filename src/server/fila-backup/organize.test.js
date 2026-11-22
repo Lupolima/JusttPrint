@@ -87,6 +87,25 @@ test('two collections with the same name but spacing: the one with exactly this 
   assert.deepStrictEqual([r.id, r.created, r.added], [exact.id, false, 1]);
 });
 
+test('a model already in any collection is left where it is; none left → no collection is made', () => {
+  const db = newDb();
+  const mine = collections.createCollection(db, { name: 'Minha coleção' }, T0);
+  collections.addToCollection(db, mine.id, ['/lib/1/um.3mf', '/lib/4/quatro.3mf'], T0);
+  const before = writes(db);
+  // the part's model (10) is in "Minha coleção" too
+  const none = placeInCollection(db, 'Exemplo 1', ['/lib/1/um.3mf', '/lib/4/quatro-b.3mf'], T1);
+  assert.deepStrictEqual([none.created, none.added], [false, 0]);
+  assert.strictEqual(writes(db), before, 'nothing written');
+  assert.deepStrictEqual(
+    collections.listCollections(db).map((c) => c.name),
+    ['Minha coleção']
+  );
+  const some = placeInCollection(db, 'Exemplo 1', ['/lib/1/um.3mf', '/lib/2/dois.3mf'], T1);
+  assert.deepStrictEqual([some.created, some.added], [true, 1]);
+  assert.deepStrictEqual(memberIds(db, some.id), [2], 'only the one in no collection');
+  assert.deepStrictEqual(memberIds(db, mine.id), [1, 10], 'the user’s collection is untouched');
+});
+
 test('a smart collection with the name: not used, no other made, nothing written', () => {
   const db = newDb();
   collections.createCollection(db, { name: 'Exemplo 1', smart: { filters: { searchTerm: 'x' } } }, T0);

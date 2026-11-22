@@ -2,10 +2,12 @@
 
 /**
  * The queue's "put the models in the collection with the MakerWorld name" setting (`organizar`):
- * a queued collection's models that are in the library go into the library collection with the
- * same name (ignoring case and extra spaces), made when there is none. Nothing is ever removed.
- * Writes go through the core collection functions; reads are small direct queries, so a round that
- * finds nothing new writes nothing and does not count every collection's models.
+ * models the round has just downloaded go into the library collection with the same name as their
+ * MakerWorld collection (ignoring case and extra spaces), made when there is none, but only those in
+ * no collection at all: a model the user already put somewhere (a link-only one keeps its
+ * collections when its files arrive) is left where it is. Nothing is ever removed.
+ * Writes go through the core collection functions; reads are small direct queries, so a round with
+ * nothing to add writes nothing and does not count every collection's models.
  */
 
 const collections = require('../../core/collections');
@@ -40,7 +42,7 @@ function shownModels(db, filePaths) {
 }
 
 /**
- * One transaction: finds (or makes) the collection and adds the models not in it yet.
+ * One transaction: finds (or makes) the collection and adds the models that are in no collection.
  * @param {import('better-sqlite3').Database} db
  * @param {string} name the MakerWorld collection's title
  * @param {string[]} filePaths library file paths (`url::` link-only models too)
@@ -59,8 +61,9 @@ function placeInCollection(db, name, filePaths, now = new Date()) {
     const found = same.find((row) => row.name === String(name).trim()) || same[0] || null;
     if (found && found.smart_filters) return { id: found.id, name: found.name, created: false, added: 0, smart: true };
     const models = shownModels(db, [...new Set(filePaths)]);
-    const inIt = new Set(found ? db.prepare('SELECT model_id FROM collection_models WHERE collection_id = ?').pluck().all(found.id) : []);
-    const missing = [...models].filter(([id]) => !inIt.has(id)).map(([, filePath]) => filePath);
+    // in this collection or any other: "no collection" is the model's own rows (model-filters.js)
+    const inAny = db.prepare('SELECT 1 FROM collection_models WHERE model_id = ? LIMIT 1');
+    const missing = [...models].filter(([id]) => !inAny.get(id)).map(([, filePath]) => filePath);
     if (!missing.length) return { id: found ? found.id : null, name: found ? found.name : String(name).trim(), created: false, added: 0, smart: false };
     const target = found || collections.createCollection(db, { name }, now);
     const { added } = collections.addToCollection(db, target.id, missing, now);

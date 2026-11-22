@@ -300,6 +300,9 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
    * @param {string} link
    * @param {any} conta
    */
+  /** Links downloaded in the queued collection being worked on (`organizar`); null outside that loop. @type {string[] | null} */
+  let justDownloaded = null;
+
   const downloadLink = async (link, conta) => {
     checkStop();
     for (;;) {
@@ -308,6 +311,7 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
       if (r.status === 'downloaded') {
         // even with a warning (profiles missing): it counts, and the next model switches account if needed
         baixados += 1;
+        if (justDownloaded) justDownloaded.push(link);
         if (current) noteUse(current.account);
         conta.faltam = Math.max(0, conta.faltam - 1);
         if ('sem_colecao' in conta && !linesOfModel.has(/** @type {string} */ (modelNumber(link)))) conta.sem_colecao = Math.max(0, conta.sem_colecao - 1);
@@ -369,18 +373,19 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
   };
 
   /**
-   * The `organizar` setting: a queued collection's models that are in the library (with files or
-   * link-only; not the ignored ones) go into the library collection with its name. Looked up again
-   * after a download, whose model now has other paths. Never throws: a failure is logged and the
-   * round goes on. No stop is checked inside it, so a collection is never written half.
+   * The `organizar` setting: the models this round downloaded for a queued collection go into the
+   * library collection with its name, if they are in no collection (organize.js). Models that were
+   * already in the library, or only got missing profiles, are left as they are. Their paths are looked
+   * up after the download. Never throws: a failure is logged and the round goes on. No stop is
+   * checked inside it, so a collection is never written half.
    * Only a MakerWorld collection with its real name (makerWorldCollectionName); others are logged.
    * @param {any} conta the panel line
    * @param {string} title the list's title, as link-lists.js gives it
-   * @param {string[]} links
-   * @param {any[]} seen what checkLinks said before the downloads
-   * @param {boolean} downloaded
+   * @param {string[]} downloaded the links downloaded for it in this round
    */
-  const organize = async (conta, title, links, seen, downloaded) => {
+  const organize = async (conta, title, downloaded) => {
+    conta.organizados = 0;
+    if (!downloaded.length) return; // nothing new: nothing to read, write or say
     try {
       const found = makerWorldCollectionName(conta.link, title);
       if (!('name' in found)) {
@@ -388,7 +393,7 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
         say(`${conta.titulo}: ${why}; os modelos não foram colocados em coleção`);
         return;
       }
-      const now = downloaded ? ((await actions.checkLinks(links.join('\n'))) || {}).links || [] : seen;
+      const now = ((await actions.checkLinks(downloaded.join('\n'))) || {}).links || [];
       const paths = [
         ...new Set(now.filter((/** @type {any} */ v) => v.existing && !ignored.has(keyOf(v.url))).map((/** @type {any} */ v) => String(v.existing.filePath)))
       ];
@@ -490,7 +495,7 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
       painel.colecoes.push(conta);
       publish({ situacao: pending.length ? 'baixando' : 'conferindo' });
       if (pending.length) say(`${rawTitle}: ${pending.length} de ${links.length} sem arquivo`);
-      const before = baixados;
+      justDownloaded = [];
       try {
         for (const link of pending) await downloadLink(link, conta);
         for (const v of seen) {
@@ -498,8 +503,10 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
           await completeModel(v.url);
         }
       } finally {
-        // also when the round ends in this collection (limit, robot check, stop): what is here goes in
-        if (organizar) await organize(conta, rawTitle, links, seen, baixados !== before);
+        // also when the round ends in this collection (limit, robot check, stop): what it downloaded goes in
+        const downloaded = justDownloaded;
+        justDownloaded = null;
+        if (organizar) await organize(conta, rawTitle, downloaded);
       }
     }
 

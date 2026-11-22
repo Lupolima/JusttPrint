@@ -1049,12 +1049,13 @@ test('R-organizar: setting off (the default) → no collection is touched and th
     details: { [M(1)]: [1, 1] }
   });
   assert.strictEqual((await w.run()).fim, 'fim');
+  assert.strictEqual(w.callsOf('importLink').length, 1, 'something was downloaded');
   assert.strictEqual(w.callsOf('placeInCollection').length, 0);
   assert.strictEqual(w.callsOf('checkLinks').length, 1);
   assert.ok(!('organizados' in /** @type {any} */ (tables.readState(w.db)).painel.colecoes[0]));
 });
 
-test('R-organizar: after its downloads, every model of the collection in the library (files, new ones, link-only, STL-only) — not ignored, not other links', async () => {
+test('R-organizar: only the models this round downloaded for the collection — not older ones, not completed ones, not link-only ones, not other links', async () => {
   const w = setup({
     organizar: true,
     colecoes: [COL(1)],
@@ -1062,60 +1063,59 @@ test('R-organizar: after its downloads, every model of the collection in the lib
     library: {
       [M(1)]: '/biblioteca/1.3mf', // had a file before
       [M(2)]: 'url::' + M(2), // downloaded now
-      [M(3)]: 'url::' + M(3), // ignored
-      [M(4)]: 'url::' + M(4), // STL-only, stays a link
-      [M(6)]: 'url::' + M(6), // link-only: no print profile now
+      [M(3)]: 'url::' + M(3), // link-only: no print profile now
+      [M(4)]: '/biblioteca/4.3mf', // had a file, only gets its missing profiles
+      [M(6)]: 'url::' + M(6), // ignored
       [M(7)]: 'url::' + M(7) // link-only, in no queued collection: downloaded by the last part of the round
     },
-    ignorar: [M(3)],
-    soStl: [M(4)],
-    details: { [M(1)]: [1, 1] },
-    // M(5): no longer on MakerWorld, so not in the library
-    imports: { [M(5)]: [{ status: 'missing', warning: 'MakerWorld has no such model.' }], [M(6)]: [{ status: 'exists', warning: NO_PROFILE_WARNING }] }
+    // M(5): not in the library, downloaded now
+    ignorar: [M(6)],
+    details: { [M(1)]: [1, 1], [M(4)]: [1, 2] },
+    imports: { [M(3)]: [{ status: 'exists', warning: NO_PROFILE_WARNING }] }
   });
   assert.strictEqual((await w.run()).fim, 'fim');
+  assert.deepStrictEqual(
+    w.callsOf('downloadProfiles').map((c) => c.arg),
+    [M(4)]
+  );
   const placed = w.callsOf('placeInCollection');
   assert.strictEqual(placed.length, 1, 'only the queued collection');
   assert.strictEqual(placed[0].arg.name, 'Exemplo 1', 'the MakerWorld title, without "Collection … by …"');
-  assert.deepStrictEqual([...placed[0].arg.paths].sort(), ['/biblioteca/1.3mf', '/biblioteca/900002/900002.3mf', 'url::' + M(4), 'url::' + M(6)]);
+  assert.deepStrictEqual(placed[0].arg.paths, ['/biblioteca/900002/900002.3mf', '/biblioteca/900005/900005.3mf']);
+  const checked = w.callsOf('checkLinks');
+  assert.strictEqual(checked.length, 2);
+  assert.strictEqual(checked[1].arg, [M(2), M(5)].join('\n'), 'only the downloaded links are looked up again, for their paths of now');
   const names = w.calls.map((c) => (c.name === 'importLink' ? `${c.name} ${c.arg}` : c.name));
-  assert.deepStrictEqual(names.slice(names.indexOf('placeInCollection') - 2), [
-    'siteDetails',
-    'checkLinks',
-    'placeInCollection',
-    'modelReferences',
-    `importLink ${M(7)}`
-  ]);
-  assert.strictEqual(w.callsOf('checkLinks').length, 2, 'checked again after a download, for the paths of now');
-  const painel = /** @type {any} */ (tables.readState(w.db)).painel;
-  assert.strictEqual(painel.colecoes[0].organizados, 4);
-  assert.ok(w.texts().includes('Exemplo 1: 4 modelos colocados na coleção'), w.texts().join('\n'));
+  assert.deepStrictEqual(names.slice(names.indexOf('placeInCollection') - 1), ['checkLinks', 'placeInCollection', 'modelReferences', `importLink ${M(7)}`]);
+  assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).painel.colecoes[0].organizados, 2);
+  assert.ok(w.texts().includes('Exemplo 1: 2 modelos colocados na coleção'), w.texts().join('\n'));
 });
 
-test('R-organizar: nothing downloaded → the links are not checked again; a made collection and 0 added are told apart', async () => {
+test('R-organizar: nothing downloaded → nothing looked up, placed or said; a made collection and 0 added are told apart', async () => {
   const w = setup({
     organizar: true,
-    colecoes: [COL(1), COL(2)],
-    remote: { [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1)] }, [COL(2)]: { title: 'Collection "Exemplo 2" by Fulano', links: [M(2)] } },
-    library: { [M(1)]: '/biblioteca/1.3mf', [M(2)]: '/biblioteca/2.3mf' },
-    details: { [M(1)]: [1, 1], [M(2)]: [1, 1] },
+    colecoes: [COL(1), COL(2), COL(3)],
+    remote: {
+      [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1)] },
+      [COL(2)]: { title: 'Collection "Exemplo 2" by Fulano', links: [M(2)] },
+      [COL(3)]: { title: 'Collection "Exemplo 3" by Fulano', links: [M(3)] }
+    },
+    library: { [M(1)]: '/biblioteca/1.3mf', [M(2)]: 'url::' + M(2), [M(3)]: 'url::' + M(3) },
+    details: { [M(1)]: [1, 1] },
     place: (/** @type {string} */ name) =>
-      name === 'Exemplo 1' ? { id: 3, name, created: true, added: 1, smart: false } : { id: 4, name, created: false, added: 0, smart: false }
+      name === 'Exemplo 2' ? { id: 3, name, created: true, added: 1, smart: false } : { id: 4, name, created: false, added: 0, smart: false }
   });
   assert.strictEqual((await w.run()).fim, 'fim');
-  assert.strictEqual(w.callsOf('checkLinks').length, 2, 'once per collection');
+  assert.strictEqual(w.callsOf('checkLinks').length, 3 + 2, 'once per collection, again only for the two with a download');
   assert.deepStrictEqual(
-    w.callsOf('placeInCollection').map((c) => [c.arg.name, c.arg.paths]),
-    [
-      ['Exemplo 1', ['/biblioteca/1.3mf']],
-      ['Exemplo 2', ['/biblioteca/2.3mf']]
-    ]
+    w.callsOf('placeInCollection').map((c) => c.arg.name),
+    ['Exemplo 2', 'Exemplo 3']
   );
-  assert.ok(w.texts().includes('Exemplo 1: 1 modelos colocados na coleção (coleção criada)'), w.texts().join('\n'));
-  assert.ok(!w.texts().some((line) => line.startsWith('Exemplo 2:')), 'nothing to say when nothing changed');
+  assert.ok(w.texts().includes('Exemplo 2: 1 modelos colocados na coleção (coleção criada)'), w.texts().join('\n'));
+  assert.ok(!w.texts().some((line) => line.startsWith('Exemplo 1:') || line.startsWith('Exemplo 3:')), 'nothing to say when nothing changed');
   assert.deepStrictEqual(
     /** @type {any} */ (tables.readState(w.db)).painel.colecoes.map((/** @type {any} */ c) => c.organizados),
-    [1, 0]
+    [0, 1, 0]
   );
 });
 
@@ -1129,7 +1129,6 @@ test('R-organizar: a failure or a smart collection with the name is logged and t
       [COL(3)]: { title: 'Collection "Exemplo 3" by Fulano', links: [M(3)] }
     },
     library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2), [M(3)]: 'url::' + M(3) },
-    imports: { [M(1)]: [{ status: 'exists', warning: NO_PROFILE_WARNING }], [M(2)]: [{ status: 'exists', warning: NO_PROFILE_WARNING }] },
     place: (/** @type {string} */ name) => {
       if (name === 'Exemplo 1') throw new Error('Collection names are at most 120 characters');
       if (name === 'Exemplo 2') return { id: 5, name, created: false, added: 0, smart: true };
@@ -1154,24 +1153,38 @@ test('R-organizar: a failure or a smart collection with the name is logged and t
   assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).situacao, 'fim');
 });
 
-test('R-organizar: a round that stops in the middle of a collection (limit) still puts in what it has; the next collection is not touched', async () => {
+test('R-organizar: a round that stops in the middle of a collection puts in only what it downloaded before; the next collection is not touched', async () => {
   const w = setup({
     organizar: true,
     colecoes: [COL(1), COL(2)],
     remote: {
-      [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1), M(2), M(3)] },
-      [COL(2)]: { title: 'Collection "Exemplo 2" by Fulano', links: [M(4)] }
+      [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1), M(2), M(3), M(4)] },
+      [COL(2)]: { title: 'Collection "Exemplo 2" by Fulano', links: [M(5)] }
     },
-    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2), [M(3)]: '/biblioteca/3.3mf', [M(4)]: '/biblioteca/4.3mf' },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2), [M(3)]: 'url::' + M(3), [M(4)]: '/biblioteca/4.3mf', [M(5)]: 'url::' + M(5) },
     accounts: ACCOUNTS.slice(0, 1),
-    imports: { [M(2)]: [{ status: 'exists', warning: LIMIT_WARNING }] }
+    imports: { [M(3)]: [{ status: 'exists', warning: LIMIT_WARNING }] }
   });
   assert.strictEqual((await w.run()).fim, 'limite');
   assert.deepStrictEqual(
-    w.callsOf('placeInCollection').map((c) => [c.arg.name, [...c.arg.paths].sort()]),
-    [['Exemplo 1', ['/biblioteca/3.3mf', '/biblioteca/900001/900001.3mf', 'url::' + M(2)]]]
+    w.callsOf('placeInCollection').map((c) => [c.arg.name, c.arg.paths]),
+    [['Exemplo 1', ['/biblioteca/900001/900001.3mf', '/biblioteca/900002/900002.3mf']]]
   );
   assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).situacao, 'limite', 'the stop stays what the page shows');
+
+  // a stop asked after the 1st download: the same
+  const stopped = setup({
+    organizar: true,
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1), M(2)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2) }
+  });
+  let asked = false;
+  assert.strictEqual((await stopped.run({ during: () => (asked = true), shouldStop: () => (asked ? 'pedido' : null) })).fim, 'parada');
+  assert.deepStrictEqual(
+    stopped.callsOf('placeInCollection').map((c) => c.arg.paths),
+    [['/biblioteca/900001/900001.3mf']]
+  );
 });
 
 test('R-organizar: only a MakerWorld collection with its real name — not a designer list, not a collection without a title', async () => {
@@ -1185,8 +1198,7 @@ test('R-organizar: only a MakerWorld collection with its real name — not a des
       [COL(2)]: { title: 'MakerWorld collection', links: [M(3)] },
       [COL(3)]: { title: 'Collection "Exemplo 3"', links: [M(4)] }
     },
-    library: { [M(1)]: '/biblioteca/1.3mf', [M(2)]: '/biblioteca/2.3mf', [M(3)]: '/biblioteca/3.3mf', [M(4)]: '/biblioteca/4.3mf' },
-    details: { [M(1)]: [1, 1], [M(2)]: [1, 1], [M(3)]: [1, 1], [M(4)]: [1, 1] }
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2), [M(3)]: 'url::' + M(3), [M(4)]: 'url::' + M(4) }
   });
   assert.strictEqual((await w.run()).fim, 'fim');
   assert.deepStrictEqual(
@@ -1203,7 +1215,7 @@ test('R-organizar: only a MakerWorld collection with its real name — not a des
   const painel = /** @type {any} */ (tables.readState(w.db)).painel;
   assert.deepStrictEqual(
     painel.colecoes.map((/** @type {any} */ c) => c.organizados),
-    [undefined, undefined, undefined, 1]
+    [0, 0, 0, 1]
   );
 });
 
@@ -1217,8 +1229,7 @@ test('R-organizar: the site comes from the link, not the title; a name with " by
       [PRINTABLES]: { title: 'Collection "Vasos" by Fulano', links: [M(1)] },
       [COL(1)]: { title: 'Collection "A" by B" by C', links: [M(2)] }
     },
-    library: { [M(1)]: '/biblioteca/1.3mf', [M(2)]: '/biblioteca/2.3mf' },
-    details: { [M(1)]: [1, 1], [M(2)]: [1, 1] }
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2) }
   });
   assert.strictEqual((await w.run()).fim, 'fim');
   assert.deepStrictEqual(
@@ -1230,7 +1241,7 @@ test('R-organizar: the site comes from the link, not the title; a name with " by
   assert.ok(texts.includes('Vasos: não é uma coleção do MakerWorld; os modelos não foram colocados em coleção'), texts.join('\n'));
 });
 
-test('R-organizar: with the real collections — made once, the 2nd round writes nothing to them; a downloaded link-only model stays in', async () => {
+test("R-organizar: with the real collections — the user's own organization is never changed; only new models in no collection go in; the 2nd round writes nothing", async () => {
   const collections = require('../../core/collections');
   const { mergeOnlineModel } = require('../../core/merge-online-model');
   const { placeInCollection } = require('./organize');
@@ -1248,10 +1259,15 @@ test('R-organizar: with the real collections — made once, the 2nd round writes
   w = setup({
     organizar: true,
     colecoes: [COL(1)],
-    remote: { [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1), M(2)] } },
-    library: { [M(1)]: '/biblioteca/1.3mf', [M(2)]: 'url::' + M(2) },
-    details: { [M(1)]: [1, 1], [M(2)]: [1, 1] },
-    imports: { [M(2)]: [{ status: 'exists', warning: LIMIT_WARNING }] },
+    remote: { [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1), M(2), M(3), M(4), M(5)] } },
+    library: {
+      [M(1)]: '/biblioteca/1.3mf', // old, in the user's "Minha coleção"
+      [M(2)]: 'url::' + M(2), // link-only the user put in "Outra", downloaded now
+      [M(3)]: 'url::' + M(3), // link-only in no collection, downloaded now
+      [M(4)]: '/biblioteca/4.3mf', // old, in no collection
+      [M(5)]: '/biblioteca/5.3mf' // old, in no collection, only gets its missing profiles
+    },
+    details: { [M(1)]: [1, 1], [M(2)]: [1, 1], [M(3)]: [1, 1], [M(4)]: [1, 1], [M(5)]: [1, 2] },
     place: (/** @type {string} */ name, /** @type {string[]} */ paths) => {
       sync();
       return placeInCollection(w.db, name, paths, new Date(w.clock.now()));
@@ -1262,26 +1278,33 @@ test('R-organizar: with the real collections — made once, the 2nd round writes
     bundleKey TEXT, bundleLabel TEXT, bundleKind TEXT, dateAdded TEXT);
     CREATE TABLE model_tags (model_id INTEGER, tag_id INTEGER, PRIMARY KEY (model_id, tag_id));`);
   sync();
-  // 1st round: the limit comes on M(2) with no other account: it stays link-only, and goes in as a link
-  assert.strictEqual((await w.run()).fim, 'limite');
-  const [made] = collections.listCollections(w.db);
-  assert.deepStrictEqual([made.name, made.modelCount], ['Exemplo 1', 2]);
-  // 2nd round: M(2) is downloaded now; its row changes, the collection keeps it
-  assert.strictEqual((await w.run()).fim, 'fim');
-  const members = () =>
+  const minha = collections.createCollection(w.db, { name: 'Minha coleção' });
+  collections.addToCollection(w.db, minha.id, ['/biblioteca/1.3mf']);
+  const outra = collections.createCollection(w.db, { name: 'Outra' });
+  collections.addToCollection(w.db, outra.id, ['url::' + M(2)]);
+  /** @param {number} id */
+  const members = (id) =>
     collections
-      .getCollection(w.db, made.id)
+      .getCollection(w.db, id)
       .models.map((/** @type {any} */ m) => m.filePath)
       .sort();
-  assert.deepStrictEqual(members(), ['/biblioteca/1.3mf', '/biblioteca/900002/900002.3mf']);
-  assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).painel.colecoes[0].organizados, 0, 'it came with the download, not added again');
-  // 3rd round: nothing new → nothing written to the collections
+
+  assert.strictEqual((await w.run()).fim, 'fim');
+  const made = collections.listCollections(w.db).find((c) => c.name === 'Exemplo 1');
+  assert.ok(made, 'made');
+  assert.deepStrictEqual(members(made.id), ['/biblioteca/900003/900003.3mf'], 'only the new model in no collection');
+  assert.deepStrictEqual(members(minha.id), ['/biblioteca/1.3mf']);
+  assert.deepStrictEqual(members(outra.id), ['/biblioteca/900002/900002.3mf'], "the downloaded file kept the user's collection, and only it");
+  assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).painel.colecoes[0].organizados, 1);
+
+  // 2nd round: nothing downloaded → nothing written to the collections
   const snapshot = () =>
     JSON.stringify([w.db.prepare('SELECT * FROM collections').all(), w.db.prepare('SELECT * FROM collection_models ORDER BY model_id').all()]);
   const before = snapshot();
+  const placedBefore = w.callsOf('placeInCollection').length;
   assert.strictEqual((await w.run()).fim, 'fim');
   assert.strictEqual(snapshot(), before);
-  assert.strictEqual(collections.listCollections(w.db).length, 1);
+  assert.strictEqual(w.callsOf('placeInCollection').length, placedBefore);
 });
 
 (async () => {
