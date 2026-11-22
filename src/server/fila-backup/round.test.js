@@ -1091,6 +1091,21 @@ test('R-organizar: only the models this round downloaded for the collection — 
   assert.ok(w.texts().includes('Exemplo 1: 2 modelos colocados na coleção'), w.texts().join('\n'));
 });
 
+test('R-organizar: a model downloaded with a warning (some profiles missing) still goes in', async () => {
+  const w = setup({
+    organizar: true,
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1)] } },
+    library: { [M(1)]: 'url::' + M(1) },
+    imports: { [M(1)]: [{ status: 'downloaded', saved: ['Um.3mf'], name: 'Um', warning: 'Some profiles were not downloaded' }] }
+  });
+  assert.strictEqual((await w.run()).fim, 'fim');
+  assert.deepStrictEqual(
+    w.callsOf('placeInCollection').map((c) => c.arg.paths),
+    [['/biblioteca/900001/900001.3mf']]
+  );
+});
+
 test('R-organizar: nothing downloaded → nothing looked up, placed or said; a made collection and 0 added are told apart', async () => {
   const w = setup({
     organizar: true,
