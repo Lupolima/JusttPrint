@@ -1108,8 +1108,12 @@ test('R-organizar: nothing downloaded → nothing looked up, placed or said; a m
   assert.strictEqual((await w.run()).fim, 'fim');
   assert.strictEqual(w.callsOf('checkLinks').length, 3 + 2, 'once per collection, again only for the two with a download');
   assert.deepStrictEqual(
-    w.callsOf('placeInCollection').map((c) => c.arg.name),
-    ['Exemplo 2', 'Exemplo 3']
+    w.callsOf('placeInCollection').map((c) => [c.arg.name, c.arg.paths]),
+    [
+      ['Exemplo 2', ['/biblioteca/900002/900002.3mf']],
+      ['Exemplo 3', ['/biblioteca/900003/900003.3mf']]
+    ],
+    'each collection only its own downloads'
   );
   assert.ok(w.texts().includes('Exemplo 2: 1 modelos colocados na coleção (coleção criada)'), w.texts().join('\n'));
   assert.ok(!w.texts().some((line) => line.startsWith('Exemplo 1:') || line.startsWith('Exemplo 3:')), 'nothing to say when nothing changed');
