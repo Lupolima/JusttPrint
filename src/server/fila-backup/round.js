@@ -33,7 +33,7 @@ const NO_PROFILE = 'no print profile';
  *   libraryCollections(): any, collectionModels(id: any): any,
  *   listLinks(url: string): Promise<{ title?: string, links?: string[] } | null>,
  *   checkLinks(text: string): any,
- *   importLink(url: string): Promise<{ status?: string, warning?: string | null, saved?: string[], name?: string | null } | null>,
+ *   importLink(url: string): Promise<{ status?: string, warning?: string | null, saved?: string[], name?: string | null, filePath?: string | null } | null>,
  *   siteDetails(url: string): Promise<{ details?: { profiles?: unknown[] }, downloads?: unknown[] } | null>,
  *   downloadProfiles(url: string): Promise<{ result: { saved?: string[], warning?: string | null, signIn?: boolean, error?: string } | null, error?: string } | null>,
  *   modelReferences(): any,
@@ -295,14 +295,18 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
   };
 
   /**
+   * What was downloaded in the queued collection being worked on (`organizar`): the link and the main
+   * file the download answered (null when it gave none). Null outside that loop.
+   * @type {{ link: string, filePath: string | null }[] | null}
+   */
+  let justDownloaded = null;
+
+  /**
    * One model through the Add Links action (script:248-284). `conta`: the panel line that loses a
    * "missing" when it arrives.
    * @param {string} link
    * @param {any} conta
    */
-  /** Links downloaded in the queued collection being worked on (`organizar`); null outside that loop. @type {string[] | null} */
-  let justDownloaded = null;
-
   const downloadLink = async (link, conta) => {
     checkStop();
     for (;;) {
@@ -311,7 +315,7 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
       if (r.status === 'downloaded') {
         // even with a warning (profiles missing): it counts, and the next model switches account if needed
         baixados += 1;
-        if (justDownloaded) justDownloaded.push(link);
+        if (justDownloaded) justDownloaded.push({ link, filePath: typeof r.filePath === 'string' && r.filePath ? r.filePath : null });
         if (current) noteUse(current.account);
         conta.faltam = Math.max(0, conta.faltam - 1);
         if ('sem_colecao' in conta && !linesOfModel.has(/** @type {string} */ (modelNumber(link)))) conta.sem_colecao = Math.max(0, conta.sem_colecao - 1);
@@ -375,13 +379,14 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
   /**
    * The `organizar` setting: the models this round downloaded for a queued collection go into the
    * library collection with its name, if they are in no collection (organize.js). Models that were
-   * already in the library, or only got missing profiles, are left as they are. Their paths are looked
-   * up after the download. Never throws: a failure is logged and the round goes on. No stop is
+   * already in the library, or only got missing profiles, are left as they are. The path is the main
+   * file the download answered: looking the link up again could find an older file with that link
+   * as its source. Never throws: a failure is logged and the round goes on. No stop is
    * checked inside it, so a collection is never written half.
    * Only a MakerWorld collection with its real name (makerWorldCollectionName); others are logged.
    * @param {any} conta the panel line
    * @param {string} title the list's title, as link-lists.js gives it
-   * @param {string[]} downloaded the links downloaded for it in this round
+   * @param {{ link: string, filePath: string | null }[]} downloaded what was downloaded for it in this round
    */
   const organize = async (conta, title, downloaded) => {
     conta.organizados = 0;
@@ -393,10 +398,9 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
         say(`${conta.titulo}: ${why}; os modelos não foram colocados em coleção`);
         return;
       }
-      const now = ((await actions.checkLinks(downloaded.join('\n'))) || {}).links || [];
-      const paths = [
-        ...new Set(now.filter((/** @type {any} */ v) => v.existing && !ignored.has(keyOf(v.url))).map((/** @type {any} */ v) => String(v.existing.filePath)))
-      ];
+      for (const { link } of downloaded.filter((d) => !d.filePath))
+        say(`${conta.titulo}: ${link} foi baixado sem o caminho do arquivo; não foi colocado em coleção`);
+      const paths = [...new Set(downloaded.map((d) => d.filePath).filter((p) => p !== null))];
       if (!paths.length) return;
       const r = (await actions.placeInCollection(found.name, paths)) || {};
       conta.organizados = Number(r.added) || 0;

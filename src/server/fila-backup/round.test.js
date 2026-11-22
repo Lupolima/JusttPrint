@@ -99,7 +99,7 @@ function fakeClock(start) {
  * library ({ link: filePath }, `url::` = link only), remote ({ collection url: { title, links } | Error }),
  * libCollections ([{ id, name, smart, models: [{ filePath, source }] }]), details ({ link: [downloaded, profiles] }),
  * imports / completes ({ link: [answer, …] } in order; 'hang' never answers; an Error is thrown),
- * during (called inside importLink), organizar (the setting on), place (answers placeInCollection;
+ * during (called inside importLink), realCheckLinks (answers checkLinks instead of the library map), organizar (the setting on), place (answers placeInCollection;
  * by default "all added").
  * @param {any} [opts]
  */
@@ -150,6 +150,7 @@ function setup(opts = {}) {
     /** @param {string} text */
     checkLinks: (text) => {
       record('checkLinks', text);
+      if (opts.realCheckLinks) return opts.realCheckLinks(text);
       return {
         links: text
           .split('\n')
@@ -165,8 +166,11 @@ function setup(opts = {}) {
       if (answer === 'hang') return new Promise((resolve) => hangs.push(resolve));
       if (answer instanceof Error) throw answer;
       const result = answer || { status: 'downloaded', saved: [`${number(url)}.3mf`], name: `Modelo ${number(url)}` };
-      if (result.status === 'downloaded') library.set(url, `/biblioteca/${number(url)}/${number(url)}.3mf`);
-      return result;
+      if (result.status !== 'downloaded') return result;
+      const filePath = `/biblioteca/${number(url)}/${number(url)}.3mf`;
+      library.set(url, filePath);
+      // the main file, as link-import.js answers (an answer may give its own, or none)
+      return 'filePath' in result ? result : { ...result, filePath };
     },
     /** @param {string} url */
     siteDetails: async (url) => {
@@ -1082,11 +1086,15 @@ test('R-organizar: only the models this round downloaded for the collection — 
   assert.strictEqual(placed.length, 1, 'only the queued collection');
   assert.strictEqual(placed[0].arg.name, 'Exemplo 1', 'the MakerWorld title, without "Collection … by …"');
   assert.deepStrictEqual(placed[0].arg.paths, ['/biblioteca/900002/900002.3mf', '/biblioteca/900005/900005.3mf']);
-  const checked = w.callsOf('checkLinks');
-  assert.strictEqual(checked.length, 2);
-  assert.strictEqual(checked[1].arg, [M(2), M(5)].join('\n'), 'only the downloaded links are looked up again, for their paths of now');
+  assert.strictEqual(w.callsOf('checkLinks').length, 1, 'the paths come from the downloads, not from a new lookup');
   const names = w.calls.map((c) => (c.name === 'importLink' ? `${c.name} ${c.arg}` : c.name));
-  assert.deepStrictEqual(names.slice(names.indexOf('placeInCollection') - 1), ['checkLinks', 'placeInCollection', 'modelReferences', `importLink ${M(7)}`]);
+  assert.deepStrictEqual(names.slice(names.indexOf('placeInCollection') - 2), [
+    'siteDetails',
+    'downloadProfiles',
+    'placeInCollection',
+    'modelReferences',
+    `importLink ${M(7)}`
+  ]);
   assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).painel.colecoes[0].organizados, 2);
   assert.ok(w.texts().includes('Exemplo 1: 2 modelos colocados na coleção'), w.texts().join('\n'));
 });
@@ -1106,7 +1114,7 @@ test('R-organizar: a model downloaded with a warning (some profiles missing) sti
   );
 });
 
-test('R-organizar: nothing downloaded → nothing looked up, placed or said; a made collection and 0 added are told apart', async () => {
+test('R-organizar: nothing downloaded → nothing placed or said; a made collection and 0 added are told apart', async () => {
   const w = setup({
     organizar: true,
     colecoes: [COL(1), COL(2), COL(3)],
@@ -1121,7 +1129,7 @@ test('R-organizar: nothing downloaded → nothing looked up, placed or said; a m
       name === 'Exemplo 2' ? { id: 3, name, created: true, added: 1, smart: false } : { id: 4, name, created: false, added: 0, smart: false }
   });
   assert.strictEqual((await w.run()).fim, 'fim');
-  assert.strictEqual(w.callsOf('checkLinks').length, 3 + 2, 'once per collection, again only for the two with a download');
+  assert.strictEqual(w.callsOf('checkLinks').length, 3, 'once per collection, never again after a download');
   assert.deepStrictEqual(
     w.callsOf('placeInCollection').map((c) => [c.arg.name, c.arg.paths]),
     [
@@ -1324,6 +1332,71 @@ test("R-organizar: with the real collections — the user's own organization is 
   assert.strictEqual((await w.run()).fim, 'fim');
   assert.strictEqual(snapshot(), before);
   assert.strictEqual(w.callsOf('placeInCollection').length, placedBefore);
+});
+
+test('R-organizar: the path is the one the download answered — not looked up again by the link (an older file with that source would come back)', async () => {
+  const collections = require('../../core/collections');
+  const { mergeOnlineModel } = require('../../core/merge-online-model');
+  const { placeInCollection } = require('./organize');
+  const { checkLinks } = require('../link-import');
+  /** @type {any} */
+  let w = null;
+  w = setup({
+    organizar: true,
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1)] } },
+    library: {},
+    // the library's own link lookup (link-import.js knownModels): a link-only model wins over a file naming it as source
+    realCheckLinks: (/** @type {string} */ text) => checkLinks(w.db, text),
+    details: { [M(1)]: [1, 1] },
+    place: (/** @type {string} */ name, /** @type {string[]} */ paths) => placeInCollection(w.db, name, paths, new Date(w.clock.now())),
+    // the download: new file row, the link-only one folded into it (as finishFolder does)
+    during: () => {
+      w.db.prepare('INSERT INTO models (filePath, fileName) VALUES (?, ?)').run('/biblioteca/900001/novo.3mf', 'novo.3mf');
+      mergeOnlineModel(w.db, 'url::' + M(1), ['/biblioteca/900001/novo.3mf'], '/biblioteca/900001/novo.3mf');
+    },
+    imports: { [M(1)]: [{ status: 'downloaded', saved: ['novo.3mf'], name: 'Novo', filePath: '/biblioteca/900001/novo.3mf' }] }
+  });
+  w.db.exec(`CREATE TABLE models (id INTEGER PRIMARY KEY AUTOINCREMENT, filePath TEXT UNIQUE, fileName TEXT, designer TEXT, license TEXT, source TEXT,
+    size INTEGER, notes TEXT, print_status TEXT, print_count INTEGER, last_printed_at TEXT, printed INTEGER, rating INTEGER, favorite INTEGER,
+    bundleKey TEXT, bundleLabel TEXT, bundleKind TEXT, dateAdded TEXT);
+    CREATE TABLE model_tags (model_id INTEGER, tag_id INTEGER, PRIMARY KEY (model_id, tag_id));`);
+  // an older file whose source was typed by hand as the link, in no collection; and the link-only model
+  w.db.prepare('INSERT INTO models (filePath, fileName, source) VALUES (?, ?, ?)').run('/biblioteca/antigo.3mf', 'antigo.3mf', M(1));
+  w.db.prepare('INSERT INTO models (filePath, fileName) VALUES (?, ?)').run('url::' + M(1), 'Um');
+  assert.strictEqual((await w.run()).fim, 'fim');
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => c.arg),
+    [M(1)]
+  );
+  const made = collections.listCollections(w.db).find((c) => c.name === 'Exemplo 1');
+  assert.ok(made);
+  assert.deepStrictEqual(
+    collections.getCollection(w.db, made.id).models.map((/** @type {any} */ m) => m.filePath),
+    ['/biblioteca/900001/novo.3mf'],
+    'the new file, not the older one'
+  );
+  assert.strictEqual(w.callsOf('checkLinks').length, 1, 'no lookup after the download');
+});
+
+test('R-organizar: a download without the path of its file is not placed, and says so; answers that are not a download place nothing', async () => {
+  const w = setup({
+    organizar: true,
+    colecoes: [COL(1)],
+    remote: { [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1), M(2), M(3), M(4)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2), [M(3)]: 'url::' + M(3), [M(4)]: 'url::' + M(4) },
+    imports: {
+      [M(1)]: [{ status: 'downloaded', saved: ['um.3mf'], name: 'Um', filePath: null }],
+      [M(2)]: [{ status: 'added', warning: null }],
+      [M(3)]: [{ status: 'exists', warning: null }]
+    }
+  });
+  assert.strictEqual((await w.run()).fim, 'fim');
+  assert.deepStrictEqual(
+    w.callsOf('placeInCollection').map((c) => c.arg.paths),
+    [['/biblioteca/900004/900004.3mf']]
+  );
+  assert.ok(w.texts().includes(`Exemplo 1: ${M(1)} foi baixado sem o caminho do arquivo; não foi colocado em coleção`), w.texts().join('\n'));
 });
 
 (async () => {
