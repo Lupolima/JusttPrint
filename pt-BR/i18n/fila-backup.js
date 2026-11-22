@@ -373,7 +373,7 @@
       el('span', { class: 'jp-meta jp-fila__fuso' }, fusoTexto + outroFuso)));
     bloco.append(el('div', { class: 'jp-fila__campo' },
       el('label', { class: 'jp-fila__longo' }, organizar, ' Colocar os modelos na coleção com o mesmo nome do MakerWorld'),
-      el('span', { class: 'jp-meta' }, 'Depois de cada coleção da fila, os modelos dela que estão na biblioteca (inclusive os só como link) entram na coleção com o mesmo nome, criada se não existir. A fila nunca tira nada de coleção, mas um modelo tirado à mão (ou uma coleção apagada) volta na rodada seguinte.')));
+      el('span', { class: 'jp-meta' }, 'Depois de cada coleção da fila, os modelos que a fila acabou de baixar e que não estão em nenhuma coleção entram na coleção com o mesmo nome, criada se não existir. Os modelos que já estavam na biblioteca não mudam.')));
     bloco.append(el('p', { class: 'jp-fila__proxima' }, el('strong', {}, 'Próxima rodada: '), proximaTexto(e)));
 
     const acoes = el('p', { class: 'jp-fila__acoes' });
