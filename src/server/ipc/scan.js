@@ -113,6 +113,32 @@ function applyPathMetadataFromSegments(scanRootPath, filePaths) {
   }
 }
 
+// A scan removes at most this share of a folder's models (and no more than this many) whose files are missing in one run.
+const MAX_MISSING_SHARE = 0.2;
+const MAX_MISSING_COUNT = 50;
+
+/**
+ * Whether a path is there: { exists: true }, { exists: false } only for ENOENT/ENOTDIR (also tried
+ * with the path normalized, for forward/backslash mixes), else { error: code } for any other failure.
+ * @param {string} filePath
+ * @returns {Promise<{ exists: boolean, error?: string }>}
+ */
+async function pathState(filePath) {
+  const candidates = [filePath];
+  const normalized = path.normalize(filePath);
+  if (normalized !== filePath) candidates.push(normalized);
+  for (const candidate of candidates) {
+    try {
+      await fs.promises.access(candidate, fs.constants.F_OK);
+      return { exists: true };
+    } catch (error) {
+      const code = error && error.code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') return { exists: false, error: String(code || error) };
+    }
+  }
+  return { exists: false };
+}
+
 // Update the removeNonExistentFiles function
 /**
  * @param {any} [window]
@@ -140,6 +166,7 @@ async function removeNonExistentFiles(scanDirectoryPath, window = null, excludeD
     }
 
     const filesToDelete = [];
+    const unreadable = [];
     const scanExcludeNames = getScanExcludeNames();
 
     // OPTIMIZATION: Batch file existence checks with concurrency limit
@@ -164,30 +191,15 @@ async function removeNonExistentFiles(scanDirectoryPath, window = null, excludeD
           filesToDelete.push({ filePath: model.filePath, id: model.id, reason: 'archive' });
           return;
         }
-        let fileExists;
-        try {
-          // First try the path as stored
-          try {
-            await fs.promises.access(model.filePath, fs.constants.F_OK);
-            fileExists = true;
-          } catch (accessError) {
-            // If access fails, try normalizing the path (handles forward/backslash issues)
-            const normalizedPath = path.normalize(model.filePath);
-            if (normalizedPath !== model.filePath) {
-              try {
-                await fs.promises.access(normalizedPath, fs.constants.F_OK);
-                fileExists = true;
-              } catch (normalizedError) {
-                fileExists = false;
-              }
-            } else {
-              fileExists = false;
-            }
-          }
-        } catch (error) {
-          console.error(`Error checking file existence for ${model.filePath}:`, error);
-          fileExists = false;
+        // Only "no such file" (or a parent that is not a folder) counts as gone. Any other error (an
+        // I/O error from a disk that dropped, no permission, a stale network handle) says nothing
+        // about the file: it is not removed, and the whole removal for this folder stops below.
+        const state = await pathState(model.filePath);
+        if (state.error) {
+          unreadable.push({ filePath: model.filePath, code: state.error });
+          return;
         }
+        const fileExists = state.exists;
 
         if (!fileExists) {
           filesToDelete.push({
@@ -200,6 +212,24 @@ async function removeNonExistentFiles(scanDirectoryPath, window = null, excludeD
 
       // Wait for this batch to complete before starting the next batch
       await Promise.all(batchPromises);
+    }
+
+    // A file that could not be checked: nothing is removed from this folder in this run.
+    if (unreadable.length > 0) {
+      const codes = [...new Set(unreadable.map((item) => item.code))].join(', ');
+      console.warn(
+        `[Scan] ${unreadable.length} of ${modelsInDirectory.length} model files under ${scanDirectoryPath} could not be checked (${codes}), for example ${unreadable[0].filePath}: no model was removed from this folder. Is the disk or share working?`
+      );
+      return 0;
+    }
+
+    // Too many files "missing" at once points at a disk or share that is not there, not at files the user removed.
+    const missing = filesToDelete.filter((file) => file.reason === 'missing').length;
+    if (missing > MAX_MISSING_COUNT && missing > modelsInDirectory.length * MAX_MISSING_SHARE) {
+      console.warn(
+        `[Scan] ${missing} of ${modelsInDirectory.length} models under ${scanDirectoryPath} have a missing file, more than ${Math.round(MAX_MISSING_SHARE * 100)}% and ${MAX_MISSING_COUNT}: those models were not removed (a disk or share that is not mounted?). Remove them from the library by hand if the files are really gone.`
+      );
+      filesToDelete.splice(0, filesToDelete.length, ...filesToDelete.filter((file) => file.reason !== 'missing'));
     }
 
     // If there are files to delete, show confirmation dialog
