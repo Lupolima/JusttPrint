@@ -1,0 +1,712 @@
+;; Traduções do plugin do OrcaSlicer (orca-plugin/justtprint.py) para o português do Brasil.
+;; Formato: cada entrada tem uma linha "< texto original", uma linha "> tradução" e, se o trecho
+;; aparece mais de uma vez no arquivo, uma linha "x N". Uma linha "c" marca a única exceção ao "só texto":
+;; trecho que também muda uma expressão de código (hoje: o selo de status e o plural de carretéis, que passam
+;; a usar o nome em português); o teste confere que só essas duas mexem em código. Entradas separadas por linha em branco; linhas
+;; que começam com ";;" são comentário. O texto vale EXATAMENTE como está no arquivo do autor
+;; (inclusive aspas, barras e ${...}); só muda o que aparece na tela. Termos: os mesmos do site (pt-BR/i18n/pt-BR.js).
+;; Se o autor mudar um trecho, a montagem FALHA (ver pt-BR/plugin/orca-plugin.js).
+
+;; ---- Cabeçalho do plugin (aparece na lista de plugins do OrcaSlicer) ----
+< description = "Your JusttPrint library in OrcaSlicer: open models on the plate, check your spools, send sliced files and projects back."
+> description = "Sua biblioteca do JusttPrint no OrcaSlicer: abra modelos na mesa, confira seus carretéis, envie arquivos fatiados e projetos de volta."
+
+;; ---- Mensagens de erro e avisos feitos no Python ----
+< "The server address should look like http://nas.local:5000"
+> "O endereço do servidor deve ser parecido com http://nas.local:5000"
+
+< "Enter your JusttPrint server address in Settings"
+> "Digite o endereço do seu servidor JusttPrint em Configurações"
+
+< "Enter a JusttPrint API key in Settings (in JusttPrint: Settings, Authentication, API keys)"
+> "Digite uma chave de API do JusttPrint em Configurações (no JusttPrint: Configurações, Autenticação, Chaves de API)"
+
+< Could not reach JusttPrint at {self.server}: {error}
+> Não foi possível acessar o JusttPrint em {self.server}: {error}
+x 2
+
+< "JusttPrint did not accept the API key. Make a new one in JusttPrint and paste it in Settings."
+> "O JusttPrint não aceitou a chave de API. Crie uma nova no JusttPrint e cole em Configurações."
+
+< "This JusttPrint server has no plugin support yet. Update JusttPrint."
+> "Este servidor JusttPrint ainda não tem suporte ao plugin. Atualize o JusttPrint."
+
+< f"Your JusttPrint server is too old for this. Update JusttPrint to {MIN_SERVER_VERSION} or newer."
+> f"Seu servidor JusttPrint é antigo demais para isto. Atualize o JusttPrint para a {MIN_SERVER_VERSION} ou mais nova."
+
+< f"JusttPrint answered {response.status}"
+> f"O JusttPrint respondeu {response.status}"
+
+< f"JusttPrint at {self.server} sent an answer the plugin cannot read (HTTP {response.status}). Try again; the Python log has the details."
+> f"O JusttPrint em {self.server} mandou uma resposta que o plugin não consegue ler (HTTP {response.status}). Tente de novo; o log do Python tem os detalhes."
+
+< f"Could not download the plugin from JusttPrint (HTTP {response.status})"
+> f"Não foi possível baixar o plugin do JusttPrint (HTTP {response.status})"
+
+< self._toast("Print logged")
+> self._toast("Impressão registrada")
+
+< f"Weighed: {round(spool.get('remaining', 0))} g left"
+> f"Pesado: restam {round(spool.get('remaining', 0))} g"
+
+< "Drying started" if data.get("action") == "start" else "Drying finished"
+> "Secagem iniciada" if data.get("action") == "start" else "Secagem terminada"
+
+< "Something went wrong: {error}"
+> "Algo deu errado: {error}"
+
+< f"There is no folder {folder}: enter the folder you export sliced files to"
+> f"A pasta {folder} não existe: digite a pasta para onde você exporta os arquivos fatiados"
+
+< "OrcaSlicer could not save the settings"
+> "O OrcaSlicer não conseguiu salvar as configurações"
+x 2
+
+< f"Connected as {connection['username']}"
+> f"Conectado como {connection['username']}"
+
+< "Tip: choose the Sliced inbox folder in JusttPrint (Print Queue) to send sliced files"
+> "Dica: escolha a pasta da Caixa de entrada de fatiados no JusttPrint (Fila de impressão) para enviar arquivos fatiados"
+
+< "Notes saved"
+> "Notas salvas"
+
+< f"Could not save the plugin to {path}: {error}"
+> f"Não foi possível salvar o plugin em {path}: {error}"
+
+< f"Could not open the browser: {error}"
+> f"Não foi possível abrir o navegador: {error}"
+
+< f"Could not open {link['name']} in OrcaSlicer: {error}"
+> f"Não foi possível abrir {link['name']} no OrcaSlicer: {error}"
+
+< f"Opening {name}…"
+> f"Abrindo {name}…"
+
+< "Spool loaded" if data.get("spoolId") else "Slot emptied"
+> "Carretel colocado" if data.get("spoolId") else "Posição esvaziada"
+
+< "Slice the plate first: the plugin takes off the grams the slice uses"
+> "Fatie a mesa primeiro: o plugin retira os gramas que o fatiamento usa"
+
+< logs this print by itself when it ends, with the filament it used"
+> registra esta impressão sozinha quando termina, com o filamento que usou"
+
+< text = "Took " + ", ".join(f"{u['grams']} g off {u['name']}" for u in result.get("used", []))
+> text = "Retirou " + ", ".join(f"{u['grams']} g de {u['name']}" for u in result.get("used", []))
+
+< text += ". No spool for " + ", ".join(result["missing"])
+> text += ". Sem carretel para " + ", ".join(result["missing"])
+
+< "There is nothing to undo"
+> "Não há nada para desfazer"
+
+< "Gave the filament back to the spools"
+> "O filamento voltou para os carretéis"
+
+< "No filaments to check: choose filaments for the project, or slice it"
+> "Nenhum filamento para conferir: escolha os filamentos do projeto ou fatie"
+
+< "Export a sliced file first"
+> "Exporte um arquivo fatiado primeiro"
+
+< "JusttPrint takes sliced projects (.gcode.3mf): use Export plate sliced file"
+> "O JusttPrint aceita projetos fatiados (.gcode.3mf): use Export plate sliced file"
+
+< f"The exported file is gone: {path}"
+> f"O arquivo exportado sumiu: {path}"
+
+< f"Filed with {result['model']['name']} and queued"
+> f"Guardado junto de {result['model']['name']} e colocado na fila"
+
+< "Waiting in JusttPrint's Sliced inbox for you to choose its model"
+> "Esperando na Caixa de entrada de fatiados do JusttPrint para você escolher o modelo"
+
+< "Save the project in OrcaSlicer first (File, Save Project)"
+> "Salve antes o projeto no OrcaSlicer (File, Save Project)"
+
+< "The project has changes that are not saved. Upload the last saved version?"
+> "O projeto tem alterações não salvas. Enviar a última versão salva?"
+
+< f"Saved {result['fileName']} to JusttPrint's Upload folder" + ("" if result.get("added") else " (it shows after the next scan)")
+> f"{result['fileName']} salvo na pasta Upload do JusttPrint" + ("" if result.get("added") else " (aparece depois do próximo escaneamento)")
+
+;; ---- Página: cabeçalho, abas e Biblioteca ----
+< data-tab="library" class="on">Library<span
+> data-tab="library" class="on">Biblioteca<span
+
+< data-tab="filament">Filament<span
+> data-tab="filament">Filamento<span
+
+< data-tab="printers">Printers<span
+> data-tab="printers">Impressoras<span
+
+< data-tab="print">This print<span
+> data-tab="print">Esta impressão<span
+
+< data-tab="settings">Settings</button>
+> data-tab="settings">Configurações</button>
+
+< title="Settings">Not connected</span>
+> title="Configurações">Não conectado</span>
+
+< placeholder="Search models by name, title or designer"
+> placeholder="Buscar modelos por nome, título ou designer"
+
+< data-status="">All</button>
+> data-status="">Todos</button>
+
+< data-status="unprinted">Not printed</button>
+> data-status="unprinted">Não impresso</button>
+
+< data-status="queued">Queued</button>
+> data-status="queued">Na fila</button>
+
+< data-status="printed">Printed</button>
+> data-status="printed">Impresso</button>
+
+< title="Only your favorites">♥ Favorites</button>
+> title="Só os seus favoritos">♥ Favoritos</button>
+
+< <select id="category" title="Category" hidden>
+> <select id="category" title="Categoria" hidden>
+
+< <select id="sort" title="Sort">
+> <select id="sort" title="Ordenar">
+
+< <option value="newest">Newest first</option>
+> <option value="newest">Mais recentes primeiro</option>
+
+< <option value="oldest">Oldest first</option>
+> <option value="oldest">Mais antigos primeiro</option>
+
+< <option value="name">Name A–Z</option>
+> <option value="name">Nome A–Z</option>
+
+;; ---- Filamento ----
+< placeholder="Search spools by name, brand or material"
+> placeholder="Buscar carretéis por nome, marca ou material"
+
+< title="Only spools of the open project's materials, closest color first">This project</button>
+> title="Só carretéis dos materiais do projeto aberto, da cor mais próxima para a mais distante">Este projeto</button>
+
+< <select id="ssort" title="Sort">
+> <select id="ssort" title="Ordenar">
+
+< <option value="color">Color</option>
+> <option value="color">Cor</option>
+
+< <option value="most">Most left</option>
+> <option value="most">Mais sobrando</option>
+
+< <option value="least">Least left</option>
+> <option value="least">Menos sobrando</option>
+
+< title="Load the spools again">Refresh</button>
+> title="Carregar os carretéis de novo">Atualizar</button>
+
+;; ---- Impressoras ----
+< <span>When OrcaSlicer does not say, this OrcaSlicer prints on</span>
+> <span>Quando o OrcaSlicer não informa, este OrcaSlicer imprime em</span>
+
+< <option value="">No printer</option>
+> <option value="">Nenhuma impressora</option>
+x 3
+
+< <button id="prefresh">Refresh</button>
+> <button id="prefresh">Atualizar</button>
+
+;; ---- Esta impressão ----
+< <h3>Filament used</h3>
+> <h3>Filamento usado</h3>
+
+< When OrcaSlicer sends a print to a printer, the slice's grams come off the spools it uses.
+> Quando o OrcaSlicer envia uma impressão para uma impressora, os gramas do fatiamento saem dos carretéis usados.
+
+< <button id="take-off" disabled>Take this slice off my spools</button><button id="undo" hidden>Undo</button>
+> <button id="take-off" disabled>Retirar este fatiamento dos meus carretéis</button><button id="undo" hidden>Desfazer</button>
+
+< <h3>Filament check</h3>
+> <h3>Conferência de filamento</h3>
+
+< Checks the project's filaments against your spools. Slice to check the grams too.</div>
+> Confere os filamentos do projeto com os seus carretéis. Fatie para conferir os gramas também.</div>
+
+< <button class="primary" id="check">Check my spools</button>
+> <button class="primary" id="check">Conferir meus carretéis</button>
+
+< <h3>Sliced file</h3>
+> <h3>Arquivo fatiado</h3>
+
+< After Export plate sliced file, send it to JusttPrint: it is filed beside its model and queued.
+> Depois de Export plate sliced file, envie o arquivo ao JusttPrint: ele é guardado junto do modelo e colocado na fila.
+
+< <button class="primary" id="send" disabled>Send to JusttPrint</button>
+> <button class="primary" id="send" disabled>Enviar ao JusttPrint</button>
+
+< <h3>Project</h3>
+> <h3>Projeto</h3>
+
+< Save this OrcaSlicer project into JusttPrint's Upload folder, where it becomes a new model.
+> Salve este projeto do OrcaSlicer na pasta Upload do JusttPrint, onde ele vira um modelo novo.
+
+< <button id="project" disabled>Save project to JusttPrint</button>
+> <button id="project" disabled>Salvar projeto no JusttPrint</button>
+
+;; ---- Configurações ----
+< <label class="field" for="server">JusttPrint address</label>
+> <label class="field" for="server">Endereço do JusttPrint</label>
+
+< <label class="field" for="key">API key</label>
+> <label class="field" for="key">Chave de API</label>
+
+< In JusttPrint: Settings, Authentication, API keys. Make an Editor key to send files back.
+> No JusttPrint: Configurações, Autenticação, Chaves de API. Crie uma chave de Editor para enviar arquivos de volta.
+
+< <label class="field" for="folder">Folder you export sliced files to</label>
+> <label class="field" for="folder">Pasta para onde você exporta os arquivos fatiados</label>
+
+< The tab watches it for new .gcode.3mf files.
+> A aba vigia essa pasta à procura de arquivos .gcode.3mf novos.
+
+< <span>Send every exported sliced file to JusttPrint</span>
+> <span>Enviar ao JusttPrint todo arquivo fatiado exportado</span>
+
+< <span>Take the filament off my spools when OrcaSlicer sends a print<br><span class="muted">The grams of the last slice, from the spools the filament check picks (loaded in that printer first). A Bambu Lab printer JusttPrint follows live logs its prints by itself.</span></span>
+> <span>Retirar o filamento dos meus carretéis quando o OrcaSlicer enviar uma impressão<br><span class="muted">Os gramas do último fatiamento, dos carretéis que a conferência de filamento escolhe (os colocados naquela impressora primeiro). Uma impressora Bambu Lab que o JusttPrint acompanha ao vivo registra as impressões sozinha.</span></span>
+
+< <span>Check the server's HTTPS certificate<br><span class="muted">Turn off only for a self-signed certificate.</span></span>
+> <span>Verificar o certificado HTTPS do servidor<br><span class="muted">Desligue só para um certificado autoassinado.</span></span>
+
+< <button class="primary" id="save">Save and connect</button>
+> <button class="primary" id="save">Salvar e conectar</button>
+
+;; ---- Escolha de carretel e detalhes ----
+< <b id="picker-title">Load a spool</b><input id="picker-q" type="search" placeholder="Search spools">
+> <b id="picker-title">Colocar um carretel</b><input id="picker-q" type="search" placeholder="Buscar carretéis">
+
+< <button id="picker-empty">Empty this slot</button><button id="picker-cancel">Cancel</button>
+> <button id="picker-empty">Esvaziar esta posição</button><button id="picker-cancel">Cancelar</button>
+
+< <button id="details-close" title="Close (Esc)">Close</button>
+> <button id="details-close" title="Fechar (Esc)">Fechar</button>
+
+< title="Click or press Esc to close"
+> title="Clique ou pressione Esc para fechar"
+
+;; ---- Script: Biblioteca ----
+< $('tag').innerHTML = '<option value="">All tags</option>'
+> $('tag').innerHTML = '<option value="">Todas as tags</option>'
+
+< '<option value="0">All categories</option>'
+> '<option value="0">Todas as categorias</option>'
+
+< 'Connect to JusttPrint', 'Enter your server address and an API key to see your library here.', ['settings', 'Open Settings']
+> 'Conecte ao JusttPrint', 'Digite o endereço do servidor e uma chave de API para ver a sua biblioteca aqui.', ['settings', 'Abrir Configurações']
+
+< <span class="badge status ${esc(m.printStatus)}">${esc(m.printStatus)}</span>
+> <span class="badge status ${esc(m.printStatus)}">${esc(STATUS_NAMES[m.printStatus] || m.printStatus)}</span>
+c
+
+< title="Click or Enter for details; double-click or Shift+Enter to open on the plate"
+> title="Clique ou Enter para ver os detalhes; clique duplo ou Shift+Enter para abrir na mesa"
+
+< ${opening ? 'Opening…' : 'Open on plate'}
+> ${opening ? 'Abrindo…' : 'Abrir na mesa'}
+
+< ${m.printCount ? ` · printed ${m.printCount}×` : ''}
+> ${m.printCount ? ` · impresso ${m.printCount}×` : ''}
+
+< '<span class="spinner"></span> Loading your library…'
+> '<span class="spinner"></span> Carregando a sua biblioteca…'
+
+< `${ui.total} model${ui.total === 1 ? '' : 's'}${ui.q ? ` matching “${esc(ui.q)}”` : ''}`
+> `${ui.total} modelo${ui.total === 1 ? '' : 's'}${ui.q ? ` com “${esc(ui.q)}”` : ''}`
+
+< '<span class="spinner"></span> Loading more…'
+> '<span class="spinner"></span> Carregando mais…'
+
+< `${ui.models.length} of ${ui.total} shown · scroll for more`
+> `${ui.models.length} de ${ui.total} mostrados · role para ver mais`
+
+< emptyBox('No models found', ui.q || ui.status || ui.favorite || ui.tag || ui.category ? 'Try another search or filter.' : 'Models OrcaSlicer can open (STL, 3MF, OBJ, STEP…) show here.')
+> emptyBox('Nenhum modelo encontrado', ui.q || ui.status || ui.favorite || ui.tag || ui.category ? 'Tente outra busca ou outro filtro.' : 'Os modelos que o OrcaSlicer consegue abrir (STL, 3MF, OBJ, STEP…) aparecem aqui.')
+
+;; ---- Script: Filamento ----
+< '<span class="spinner"></span> Loading your spools…'
+> '<span class="spinner"></span> Carregando os seus carretéis…'
+
+< <p class="summary"><span class="spinner"></span> Loading your spools…</p>
+> <p class="summary"><span class="spinner"></span> Carregando os seus carretéis…</p>
+
+< emptyBox('Connect to JusttPrint', 'Your spools show here once the tab is connected.', ['settings', 'Open Settings'])
+> emptyBox('Conecte ao JusttPrint', 'Os seus carretéis aparecem aqui quando a aba estiver conectada.', ['settings', 'Abrir Configurações'])
+
+< [[all.length, 'spools'], [grams(total), 'filament on hand'], [loaded, 'loaded in printers'], [low, 'low or empty']]
+> [[all.length, 'carretéis'], [grams(total), 'filamento em estoque'], [loaded, 'colocados em impressoras'], [low, 'com pouco ou vazios']]
+
+< s.material || 'Other'
+> s.material || 'Outro'
+x 2
+
+< esc(m || 'All')
+> esc(m || 'Todos')
+
+< '<span class="spinner"></span> Reading the project…'
+> '<span class="spinner"></span> Lendo o projeto…'
+
+< '<span class="muted">This project:</span>'
+> '<span class="muted">Este projeto:</span>'
+
+< '<span class="muted">This project has no filaments yet: choose them in OrcaSlicer, then Refresh.</span>'
+> '<span class="muted">Este projeto ainda não tem filamentos: escolha-os no OrcaSlicer e depois clique em Atualizar.</span>'
+
+< title="Click or Enter for details"
+> title="Clique ou Enter para ver os detalhes"
+
+< title="Close to the color of filament ${like.need.slot} in this project">Filament ${like.need.slot}</span>
+> title="Perto da cor do filamento ${like.need.slot} deste projeto">Filamento ${like.need.slot}</span>
+
+< '<span class="tag loaded">Loaded</span>'
+> '<span class="tag loaded">Colocado</span>'
+
+< ${level === 'out' ? 'empty' : 'low'}
+> ${level === 'out' ? 'vazio' : 'pouco'}
+
+< || 'No details')
+> || 'Sem detalhes')
+
+< <span class="muted">of ${grams(s.initial)}</span>
+> <span class="muted">de ${grams(s.initial)}</span>
+
+< ${grams(held)} held for the queue
+> ${grams(held)} reservados para a fila
+
+< (s.status === 'storage' ? 'In storage' : '')
+> (s.status === 'storage' ? 'Guardado' : '')
+
+< `${all.length} spool${all.length === 1 ? '' : 's'}` : `${shown.length} of ${all.length} spools`) + (ui.matched.size ? ' · highlighted: picked for this print' : '')
+> `${all.length} ${all.length === 1 ? 'carretel' : 'carretéis'}` : `${shown.length} de ${all.length} carretéis`) + (ui.matched.size ? ' · em destaque: escolhidos para esta impressão' : '')
+c
+
+< `${p.name} · Holder`
+> `${p.name} · Suporte`
+
+< emptyBox('No spools yet', 'Add your spools in JusttPrint (Filament) to see them here and check prints against them.')
+> emptyBox('Ainda sem carretéis', 'Cadastre seus carretéis no JusttPrint (Filamento) para vê-los aqui e conferir as impressões com eles.')
+
+< emptyBox('No spools match', ui.project ? 'None of your spools is a material this project uses.' : 'Try another search or material.')
+> emptyBox('Nenhum carretel corresponde', ui.project ? 'Nenhum dos seus carretéis é de um material que este projeto usa.' : 'Tente outra busca ou outro material.')
+
+;; ---- Script: aviso de versão ----
+< <b>Plugin ${esc(c.pluginUpdate)} saved</b> to <code>${esc(ui.downloaded)}</code>. Install it as before: in OrcaSlicer, Plugins, Browse plugins, Install local plugin, and choose this file.</div><button data-notice="hide">OK</button>
+> <b>Plugin ${esc(c.pluginUpdate)} salvo</b> em <code>${esc(ui.downloaded)}</code>. Instale como antes: no OrcaSlicer, Plugins, Browse plugins, Install local plugin, e escolha este arquivo.</div><button data-notice="hide">OK</button>
+
+< <b>A newer JusttPrint plugin is available:</b> ${esc(c.pluginUpdate)} (you have ${esc(c.pluginVersion)}).</div><button class="primary" data-notice="download">Download</button><button data-notice="hide">Later</button>
+> <b>Há um plugin JusttPrint mais novo:</b> ${esc(c.pluginUpdate)} (você tem ${esc(c.pluginVersion)}).</div><button class="primary" data-notice="download">Baixar</button><button data-notice="hide">Depois</button>
+
+< <b>Update JusttPrint on your server</b> to ${esc(c.serverTooOld)} or newer (it runs ${esc(c.version)}). Until then, some parts of this tab (filters, details, changes) do not work.</div><button data-notice="hide">OK</button>
+> <b>Atualize o JusttPrint no seu servidor</b> para a ${esc(c.serverTooOld)} ou mais nova (ele está na ${esc(c.version)}). Até lá, algumas partes desta aba (filtros, detalhes, alterações) não funcionam.</div><button data-notice="hide">OK</button>
+
+< b.textContent = 'Downloading…'
+> b.textContent = 'Baixando…'
+
+;; ---- Script: janela de detalhes ----
+< const OUTCOMES = { printed: 'Printed', failed: 'Failed', cancelled: 'Cancelled' };
+> const OUTCOMES = { printed: 'Impresso', failed: 'Falhou', cancelled: 'Cancelado' };
+
+< const STATUS_NAMES = { unprinted: 'Not printed', want: 'Want', queued: 'Queued', printing: 'Printing', printed: 'Printed', failed: 'Failed' };
+> const STATUS_NAMES = { unprinted: 'Não impresso', want: 'Quero imprimir', queued: 'Na fila', printing: 'Imprimindo', printed: 'Impresso', failed: 'Falhou' };
+
+< (ui.models.find((m) => m.id === id) || {}).name || 'Model') : ((ui.spools || []).find((s) => s.id === id) || {}).name || 'Spool';
+> (ui.models.find((m) => m.id === id) || {}).name || 'Modelo') : ((ui.spools || []).find((s) => s.id === id) || {}).name || 'Carretel';
+
+< '<p class="summary"><span class="spinner"></span> Loading…</p>'
+> '<p class="summary"><span class="spinner"></span> Carregando…</p>'
+
+< toast('Enter what the scale shows, in grams', 'error')
+> toast('Digite o que a balança mostra, em gramas', 'error')
+
+;; ---- Script: detalhes do modelo ----
+< <span class="rate" title="Rating">
+> <span class="rate" title="Avaliação">
+
+< title="${n} star${n === 1 ? '' : 's'}${n === m.rating ? ' (click again to clear)' : ''}"
+> title="${n} estrela${n === 1 ? '' : 's'}${n === m.rating ? ' (clique de novo para limpar)' : ''}"
+
+< title="${m.rating} of 5"
+> title="${m.rating} de 5"
+
+< <h4>Log a print</h4>
+> <h4>Registrar impressão</h4>
+
+< <option value="printed">Printed</option><option value="failed">Failed</option><option value="cancelled">Cancelled</option>
+> <option value="printed">Impresso</option><option value="failed">Falhou</option><option value="cancelled">Cancelado</option>
+
+< title="How many"
+> title="Quantas"
+
+< <div class="row"><input id="d-lognotes" type="text" placeholder="Notes (optional)"><button class="primary" data-do="log">Log print</button></div>
+> <div class="row"><input id="d-lognotes" type="text" placeholder="Notas (opcional)"><button class="primary" data-do="log">Registrar impressão</button></div>
+
+< `${m.printCount}×${m.lastPrinted ? `, last ${esc(day(m.lastPrinted))}` : ''}`
+> `${m.printCount}×${m.lastPrinted ? `, a última em ${esc(day(m.lastPrinted))}` : ''}`
+
+< title="${esc(p.caption || 'Print photo')}"
+> title="${esc(p.caption || 'Foto da impressão')}"
+
+< title="Picture ${i + 1}"
+> title="Imagem ${i + 1}"
+
+< >Open on plate</button>${edit
+> >Abrir na mesa</button>${edit
+
+< title="${m.favorite ? 'Remove from favorites' : 'Add to favorites'}">${m.favorite ? '♥ Favorite' : '♡ Favorite'}</button>
+> title="${m.favorite ? 'Tirar dos favoritos' : 'Pôr nos favoritos'}">${m.favorite ? '♥ Favorito' : '♡ Favorito'}</button>
+
+< title="The model's page on the JusttPrint website">Open in JusttPrint</button>
+> title="A página do modelo no site do JusttPrint">Abrir no JusttPrint</button>
+
+< ['File', esc(m.fileName)], ['Format', esc(m.fileType.toUpperCase())], ['Size', esc(bytes(m.size)) || '—'],
+> ['Arquivo', esc(m.fileName)], ['Formato', esc(m.fileType.toUpperCase())], ['Tamanho', esc(bytes(m.size)) || '—'],
+
+< ['Print status', status], ['Printed', printed], ['Rating', stars],
+> ['Status de impressão', status], ['Impresso', printed], ['Avaliação', stars],
+
+< ['Favorite', !edit && m.favorite ? '♥ Yes' : ''], ['Designer', esc(m.designer || '—')], ['Source', source], ['License', esc(m.license || '—')],
+> ['Favorito', !edit && m.favorite ? '♥ Sim' : ''], ['Designer', esc(m.designer || '—')], ['Origem', source], ['Licença', esc(m.license || '—')],
+
+< ['Category', esc(m.category || '—')], ['Subcategory', esc(m.subcategory || '')], ['Folder', esc(m.folder)], ['Added', esc(day(m.dateAdded)) || '—']])}
+> ['Categoria', esc(m.category || '—')], ['Subcategoria', esc(m.subcategory || '')], ['Pasta', esc(m.folder)], ['Adicionado em', esc(day(m.dateAdded)) || '—']])}
+
+< ['Tags', m.tags.length
+> ['Tags', m.tags.length
+
+< <h4>Description</h4>
+> <h4>Descrição</h4>
+
+< <h4>Notes</h4><textarea id="d-notes" placeholder="Your notes on this model">
+> <h4>Notas</h4><textarea id="d-notes" placeholder="Suas notas sobre este modelo">
+
+< <button data-do="notes">Save notes</button>
+> <button data-do="notes">Salvar notas</button>
+
+< : m.notes ? `<h4>Notes</h4><div class="text">
+> : m.notes ? `<h4>Notas</h4><div class="text">
+
+< <h4>Print history</h4>${history ? `<ul class="log">${history}</ul>` : '<div class="muted">Not printed yet.</div>'}
+> <h4>Histórico de impressões</h4>${history ? `<ul class="log">${history}</ul>` : '<div class="muted">Ainda não impresso.</div>'}
+
+;; ---- Script: detalhes do carretel ----
+< (s.status === 'archived' ? 'Archived' : 'No place')
+> (s.status === 'archived' ? 'Arquivado' : 'Sem local')
+
+< `${d < 1 ? 'Runs out today' : d === 1 ? 'Runs out in about a day' : `Runs out in about ${d} days`} (${esc(day(s.forecast.runsOut))}) at ${s.forecast.perDay < 1 ? 'under 1 g' : grams(s.forecast.perDay)} a day`
+> `${d < 1 ? 'Acaba hoje' : d === 1 ? 'Acaba em cerca de um dia' : `Acaba em cerca de ${d} dias`} (${esc(day(s.forecast.runsOut))}) a ${s.forecast.perDay < 1 ? 'menos de 1 g' : grams(s.forecast.perDay)} por dia`
+
+< '<div class="muted">Loading your printers…</div>'
+> '<div class="muted">Carregando as suas impressoras…</div>'
+
+< '<div class="muted">No printers in JusttPrint.</div>'
+> '<div class="muted">Nenhuma impressora no JusttPrint.</div>'
+
+< <option value="">Choose a slot…</option>
+> <option value="">Escolha uma posição…</option>
+
+< (sp.id === s.id ? ' (this spool)' : ` (has ${esc(sp.name)})`) : ' (empty)'
+> (sp.id === s.id ? ' (este carretel)' : ` (tem ${esc(sp.name)})`) : ' (vazia)'
+
+< <button data-do="load">Load</button>
+> <button data-do="load">Colocar</button>
+
+< <h4>Weigh</h4>
+> <h4>Pesar</h4>
+
+< placeholder="grams"
+> placeholder="gramas"
+
+< 'Enter the empty spool weight in JusttPrint first' : 'The scale shows the spool with its filament'
+> 'Digite antes o peso do carretel vazio no JusttPrint' : 'A balança mostra o carretel com o filamento'
+
+< > with the spool${s.emptySpool != null ? ` (${grams(s.emptySpool)} empty)` : ''}</label><button class="primary" data-do="weigh">Weigh</button>
+> > com o carretel${s.emptySpool != null ? ` (${grams(s.emptySpool)} vazio)` : ''}</label><button class="primary" data-do="weigh">Pesar</button>
+
+< <h4>Drying</h4><div class="edit">${s.drying ? `<div class="row"><span style="flex:1">Drying since ${esc(day(s.drying.startedAt))}</span><button data-do="dry-finish">Finish drying</button></div>`
+> <h4>Secagem</h4><div class="edit">${s.drying ? `<div class="row"><span style="flex:1">Secando desde ${esc(day(s.drying.startedAt))}</span><button data-do="dry-finish">Terminar a secagem</button></div>`
+
+< title="Hours" placeholder="h">
+> title="Horas" placeholder="h">
+
+< <button data-do="dry-start">Start drying</button>
+> <button data-do="dry-start">Começar a secar</button>
+
+< <h4>Load into a printer</h4>
+> <h4>Colocar em uma impressora</h4>
+
+< ${d.finished ? '' : ' · running'}
+> ${d.finished ? '' : ' · em andamento'}
+
+< of ${grams(s.initial)} · ${esc(where)}
+> de ${grams(s.initial)} · ${esc(where)}
+
+< `<div class="warn">Drying at ${esc(s.drying.temp)} °C for ${esc(s.drying.hours)} h, since ${esc(day(s.drying.startedAt))}</div>`
+> `<div class="warn">Secando a ${esc(s.drying.temp)} °C por ${esc(s.drying.hours)} h, desde ${esc(day(s.drying.startedAt))}</div>`
+
+< title="The Filament page on the JusttPrint website">Open in JusttPrint</button>
+> title="A página de Filamento no site do JusttPrint">Abrir no JusttPrint</button>
+
+< ['Place', esc(s.place || (s.loadedIn.length ? '' : 'No place'))], ['In printer', esc(s.loadedIn.join(', '))],
+> ['Local', esc(s.place || (s.loadedIn.length ? '' : 'Sem local'))], ['Na impressora', esc(s.loadedIn.join(', '))],
+
+< ['Held for the queue', held > 0 ? grams(held) : ''], ['Brand', esc(s.brand || '')],
+> ['Reservado para a fila', held > 0 ? grams(held) : ''], ['Marca', esc(s.brand || '')],
+
+< ['Color', s.colors.length ? `${dots(s.colors)}${esc(s.colorName || s.colors.join(', '))}` : ''], ['Filament', esc(s.profile || '')],
+> ['Cor', s.colors.length ? `${dots(s.colors)}${esc(s.colorName || s.colors.join(', '))}` : ''], ['Filamento', esc(s.profile || '')],
+
+< ['Nozzle', esc(s.printTemp || '')], ['Bed', esc(s.bedTemp || '')], ['Drying', esc(s.dryingTemp || '')],
+> ['Bico', esc(s.printTemp || '')], ['Mesa', esc(s.bedTemp || '')], ['Secagem', esc(s.dryingTemp || '')],
+
+< ['Empty spool', s.emptySpool != null ? grams(s.emptySpool) : ''], ['Price', s.price != null
+> ['Carretel vazio', s.emptySpool != null ? grams(s.emptySpool) : ''], ['Preço', s.price != null
+
+< ['Shop', esc(s.supplier || '')], ['Bought', esc(day(s.bought))], ['Lot', esc(s.lot || '')], ['Added', esc(day(s.added))],
+> ['Loja', esc(s.supplier || '')], ['Comprado em', esc(day(s.bought))], ['Lote', esc(s.lot || '')], ['Adicionado em', esc(day(s.added))],
+
+< ['Last used', esc(day(s.lastUsed))], ['Product', s.productUrl ? link('Product page', 
+> ['Último uso', esc(day(s.lastUsed))], ['Produto', s.productUrl ? link('Página do produto', 
+
+< ${s.notes ? `<h4>Notes</h4>
+> ${s.notes ? `<h4>Notas</h4>
+
+< ${weighings ? `<h4>Weighings</h4>
+> ${weighings ? `<h4>Pesagens</h4>
+
+< ${dryings ? `<h4>Drying</h4>
+> ${dryings ? `<h4>Secagem</h4>
+
+;; ---- Script: Impressoras ----
+< <div class="hint">Printer sees ${esc(tray.type || '')} ${esc(tray.color.slice(0, 7))}</div>
+> <div class="hint">A impressora vê ${esc(tray.type || '')} ${esc(tray.color.slice(0, 7))}</div>
+
+< <div class="hint">Printer sees ${esc(tray.type || 'a spool')}</div>
+> <div class="hint">A impressora vê ${esc(tray.type || 'um carretel')}</div>
+
+< title="Click to load a spool">
+> title="Clique para colocar um carretel">
+
+< ${grams(spool.remaining)} left</div>`
+> restam ${grams(spool.remaining)}</div>`
+
+< '<div>Empty</div><div>Click to load</div>'
+> '<div>Vazia</div><div>Clique para colocar</div>'
+
+< emptyBox('Connect to JusttPrint', 'Your printers show here once the tab is connected.', ['settings', 'Open Settings'])
+> emptyBox('Conecte ao JusttPrint', 'As suas impressoras aparecem aqui quando a aba estiver conectada.', ['settings', 'Abrir Configurações'])
+
+< '<p class="summary"><span class="spinner"></span> Loading your printers…</p>'
+> '<p class="summary"><span class="spinner"></span> Carregando as suas impressoras…</p>'
+
+< `This print: ${here.name}${viaDevice ? ' (selected in OrcaSlicer)' : ''}` : device ? 'OrcaSlicer\'s printer is not in JusttPrint (add its serial number there)' : ''
+> `Esta impressão: ${here.name}${viaDevice ? ' (selecionada no OrcaSlicer)' : ''}` : device ? 'A impressora do OrcaSlicer não está no JusttPrint (cadastre o número de série dela lá)' : ''
+
+< title="JusttPrint follows it live and logs its prints, with their filament, when they end">Logs prints by itself</span>
+> title="O JusttPrint a acompanha ao vivo e registra as impressões, com o filamento, quando terminam">Registra impressões sozinha</span>
+
+< <span class="tag loaded">This print</span>
+> <span class="tag loaded">Esta impressão</span>
+
+< <div class="unit-name">On the printer</div>
+> <div class="unit-name">Na impressora</div>
+
+< slotTile({ printerId: p.id }, 'Holder', p.direct, null)
+> slotTile({ printerId: p.id }, 'Suporte', p.direct, null)
+
+< ${u.humidity != null ? ` · ${esc(u.humidity)}% humidity` : ''}
+> ${u.humidity != null ? ` · ${esc(u.humidity)}% de umidade` : ''}
+
+< No AMS. Add one on JusttPrint\'s Printers page.
+> Sem AMS. Cadastre um na página Impressoras do JusttPrint.
+
+< emptyBox('No printers yet', 'Add your printers in JusttPrint (Printers) to load spools into them here.')
+> emptyBox('Ainda sem impressoras', 'Cadastre suas impressoras no JusttPrint (Impressoras) para colocar carretéis nelas aqui.')
+
+< `Load a spool: ${label}`
+> `Colocar um carretel: ${label}`
+
+< ${s.id === ui.picking.current ? '<span class="tag loaded">Here now</span>' : ''}
+> ${s.id === ui.picking.current ? '<span class="tag loaded">Aqui agora</span>' : ''}
+
+< ${s.where ? ` · ${s.loaded ? 'in' : ''} ${esc(s.where)}` : ''}
+> ${s.where ? ` · ${s.loaded ? 'em' : ''} ${esc(s.where)}` : ''}
+
+< emptyBox('No spools', 'No spool with filament left matches.')
+> emptyBox('Sem carretéis', 'Nenhum carretel com filamento sobrando corresponde.')
+
+;; ---- Script: Esta impressão ----
+< `Last slice uses ${ls.filaments.map(
+> `O último fatiamento usa ${ls.filaments.map(
+
+< : 'Checks the project\'s filaments against your spools. Slice to check the grams too.';
+> : 'Confere os filamentos do projeto com os seus carretéis. Fatie para conferir os gramas também.';
+
+< 'Undone: the filament went back to the spools.' : `Took off${lp.model ? ` for ${esc(lp.model.name)}` : ''}${lp.printer ? ` on ${esc(lp.printer.name)}` : ''}${lp.eventId ? ', logged in the print history' : ''}:`
+> 'Desfeito: o filamento voltou para os carretéis.' : `Retirado${lp.model ? ` para ${esc(lp.model.name)}` : ''}${lp.printer ? ` em ${esc(lp.printer.name)}` : ''}${lp.eventId ? ', registrado no histórico de impressões' : ''}:`
+
+< ${grams(u.left)} left</span></div>`
+> restam ${grams(u.left)}</span></div>`
+
+< No spool for ${esc(lp.missing.join(', '))}: not taken off.
+> Sem carretel para ${esc(lp.missing.join(', '))}: nada retirado.
+
+< ${esc(lp.printer.name)} logs this print by itself when it ends, with the filament it used.
+> ${esc(lp.printer.name)} registra esta impressão sozinha quando termina, com o filamento que usou.
+
+< 'OrcaSlicer uploaded a print to the printer. If it is printing, take its filament off your spools.' : 'A print was sent.'
+> 'O OrcaSlicer enviou uma impressão para a impressora. Se ela estiver imprimindo, retire o filamento dos seus carretéis.' : 'Uma impressão foi enviada.'
+
+< '<div class="status-line">Taking filament off by itself is off (Settings).</div>'
+> '<div class="status-line">Retirar o filamento sozinho está desligado (Configurações).</div>'
+
+< 'Already done for this slice: slice again, or Undo'
+> 'Já feito para este fatiamento: fatie de novo ou clique em Desfazer'
+
+< ex && ex.sent ? 'Sent' : 'Send to JusttPrint'
+> ex && ex.sent ? 'Enviado' : 'Enviar ao JusttPrint'
+
+< `Will be filed with ${s.opened_model.name} if its name matches no model` : 'Ready to send'
+> `Será guardado junto de ${s.opened_model.name} se o nome não corresponder a nenhum modelo` : 'Pronto para enviar'
+
+< `Export plate sliced file into ${esc(s.settings.export_folder)} and it shows here.` : 'Choose the folder you export sliced files to in <button class="link" data-go="settings">Settings</button>.'
+> `Exporte com Export plate sliced file para ${esc(s.settings.export_folder)} e ele aparece aqui.` : 'Escolha a pasta para onde você exporta os arquivos fatiados em <button class="link" data-go="settings">Configurações</button>.'
+
+< '<div class="muted">Save the project in OrcaSlicer first (File, Save Project).</div>'
+> '<div class="muted">Salve antes o projeto no OrcaSlicer (File, Save Project).</div>'
+
+< '<div class="status-line">This project uses no filaments to check.</div>'
+> '<div class="status-line">Este projeto não usa filamentos para conferir.</div>'
+
+< '<div class="status-line warn">You have no spools in JusttPrint yet.</div>'
+> '<div class="status-line warn">Você ainda não tem carretéis no JusttPrint.</div>'
+
+< '<div class="status-line ok">✓ Your spools cover this print.</div>' : `<div class="status-line bad">Missing: ${esc(r.missing.join(', '))}</div>`
+> '<div class="status-line ok">✓ Os seus carretéis cobrem esta impressão.</div>' : `<div class="status-line bad">Faltando: ${esc(r.missing.join(', '))}</div>`
+
+< esc(n.material || 'Any')
+> esc(n.material || 'Qualquer')
+
+< '<span class="bad">No matching spool</span>'
+> '<span class="bad">Nenhum carretel corresponde</span>'
+
+< (n.left == null ? 'OK' : grams(n.left) + ' left') : (n.short ? grams(n.short) + ' short' : 'Missing')
+> (n.left == null ? 'OK' : grams(n.left) + ' restantes') : (n.short ? grams(n.short) + ' a menos' : 'Faltando')
+
+;; ---- Script: Configurações e conexão ----
+< 'Saved (leave empty to keep it)'
+> 'Salva (deixe vazio para mantê-la)'
+
+< (c && c.error ? 'Not connected' : 'Not connected')
+> (c && c.error ? 'Não conectado' : 'Não conectado')
+
+< `Connected to ${s.settings.server} as ${c.username} (${c.role}).${c.slicedInbox ? '' : ' Choose the Sliced inbox folder in JusttPrint (Print Queue) to send sliced files.'}`
+> `Conectado a ${s.settings.server} como ${c.username} (${c.role}).${c.slicedInbox ? '' : ' Escolha a pasta da Caixa de entrada de fatiados no JusttPrint (Fila de impressão) para enviar arquivos fatiados.'}`

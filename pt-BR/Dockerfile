@@ -22,3 +22,8 @@ RUN set -e; f=/app/src/web/public/index.html; \
 # (ver interface/cults.js). Se o autor mudar o trecho, o build FALHA.
 COPY interface/ /tmp/interface/
 RUN node /tmp/interface/cults.js /app/web-build && rm -rf /tmp/interface
+# Plugin do OrcaSlicer em português: troca só o texto que aparece na tela, no arquivo da imagem que o servidor
+# serve em /api/orca/plugin.py (a versão e os nomes internos não mudam). Se o autor mudar um trecho
+# traduzido, a montagem FALHA (ver plugin/orca-plugin.js).
+COPY plugin/ /tmp/plugin/
+RUN node /tmp/plugin/orca-plugin.js /app/orca-plugin/justtprint.py && rm -rf /tmp/plugin
