@@ -6090,7 +6090,7 @@
     'Looking for sliced files and printers…': 'Procurando arquivos fatiados e impressoras…',
     'No sliced file for this model yet.': 'Este modelo ainda não tem arquivo fatiado.',
     'JusttPrint sends what OrcaSlicer sliced: slice the model, use': 'O JusttPrint envia o que o OrcaSlicer fatiou: fatie o modelo, use',
-    'Export → Export plate sliced file': 'Exportar → Exportar arquivo fatiado da placa',
+    'Export → Export plate sliced file': 'Exportar → Exportar arquivo de placa fatiada',
     ', and save the': ', e salve o',
     'next to the model (or upload it to the model). Then send it from here.': 'junto do modelo (ou envie-o para o modelo). Depois, envie daqui.',
     'No Bambu Lab printer yet.': 'Nenhuma impressora Bambu Lab ainda.',
@@ -6230,7 +6230,7 @@
     'Filed lately': 'Guardados há pouco',
     'Nothing has come in yet.': 'Nada chegou ainda.',
     ', and it is in the queue': ', e está na fila',
-    'Export sliced files from OrcaSlicer (Export plate sliced file) into one folder, and JusttPrint files each one beside its model and adds the model to the queue, ready to Send. It matches them by name, so keep the project named like the model.': 'Exporte os arquivos fatiados do OrcaSlicer (Export plate sliced file) para uma pasta, e o JusttPrint guarda cada um ao lado do seu modelo e põe o modelo na fila, pronto para Enviar. Ele junta pelo nome, então mantenha o projeto com o nome do modelo.',
+    'Export sliced files from OrcaSlicer (Export plate sliced file) into one folder, and JusttPrint files each one beside its model and adds the model to the queue, ready to Send. It matches them by name, so keep the project named like the model.': 'Exporte os arquivos fatiados do OrcaSlicer (Exportar arquivo de placa fatiada) para uma pasta, e o JusttPrint guarda cada um ao lado do seu modelo e põe o modelo na fila, pronto para Enviar. Ele junta pelo nome, então mantenha o projeto com o nome do modelo.',
     'Print length': 'Duração da impressão',
     'Started': 'Início',
     'Failure rate': 'Taxa de falha',
@@ -6362,7 +6362,7 @@
     // ---------------------------------------------------------------- JusttPrint 10.19–10.21: plugin do OrcaSlicer (Configurações → Fatiador)
     'JusttPrint plugin for OrcaSlicer': 'Plugin do JusttPrint para o OrcaSlicer',
     'adds a JusttPrint tab to OrcaSlicer: search your library and open a model on the plate, check the project\'s filament against your spools, and send sliced files and projects back. It needs an OrcaSlicer build with plugins (newer than 2.4.2, or a nightly). In OrcaSlicer:': 'acrescenta uma aba JusttPrint ao OrcaSlicer: pesquise sua biblioteca e abra um modelo na mesa, confira o filamento do projeto com os seus carretéis e envie de volta arquivos fatiados e projetos. Precisa de uma versão do OrcaSlicer com plugins (mais nova que a 2.4.2, ou uma nightly). No OrcaSlicer:',
-    'Plugins → Browse plugins → Install local plugin': 'Plugins → Procurar plugins → Instalar plugin local',
+    'Plugins → Browse plugins → Install local plugin': 'Plugins → Mais opções de instalação de plugin → Instalar plugin local',
     ', choose the file, then enter this address and an API key (Settings → Authentication → API keys) in its tab.': ', escolha o arquivo e informe, na aba dele, este endereço e uma chave de API (Configurações → Autenticação → Chaves de API).',
     'Download the OrcaSlicer plugin': 'Baixar o plugin do OrcaSlicer',
   };

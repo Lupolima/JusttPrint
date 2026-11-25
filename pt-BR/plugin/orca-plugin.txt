@@ -1,15 +1,15 @@
 ;; Traduções do plugin do OrcaSlicer (orca-plugin/justtprint.py) para o português do Brasil.
 ;; Formato: cada entrada tem uma linha "< texto original", uma linha "> tradução" e, se o trecho
 ;; aparece mais de uma vez no arquivo, uma linha "x N". Uma linha "c" marca a única exceção ao "só texto":
-;; trecho que também muda uma expressão de código (hoje: o selo de status e o plural de carretéis, que passam
-;; a usar o nome em português); o teste confere que só essas duas mexem em código. Entradas separadas por linha em branco; linhas
+;; trecho que também muda uma expressão de código (hoje: o selo de status, o plural de carretéis e o "faltam X g", que mudam a ordem
+;; ou a fonte do texto); o teste confere que só essas três mexem em código. Entradas separadas por linha em branco; linhas
 ;; que começam com ";;" são comentário. O texto vale EXATAMENTE como está no arquivo do autor
 ;; (inclusive aspas, barras e ${...}); só muda o que aparece na tela. Termos: os mesmos do site (pt-BR/i18n/pt-BR.js).
 ;; Se o autor mudar um trecho, a montagem FALHA (ver pt-BR/plugin/orca-plugin.js).
 
 ;; ---- Cabeçalho do plugin (aparece na lista de plugins do OrcaSlicer) ----
 < description = "Your JusttPrint library in OrcaSlicer: open models on the plate, check your spools, send sliced files and projects back."
-> description = "Sua biblioteca do JusttPrint no OrcaSlicer: abra modelos na mesa, confira seus carretéis, envie arquivos fatiados e projetos de volta."
+> description = "Sua biblioteca do JusttPrint no OrcaSlicer: abra modelos na placa, confira seus carretéis, envie arquivos fatiados e projetos de volta."
 
 ;; ---- Mensagens de erro e avisos feitos no Python ----
 < "The server address should look like http://nas.local:5000"
@@ -32,7 +32,7 @@ x 2
 > "Este servidor JusttPrint ainda não tem suporte ao plugin. Atualize o JusttPrint."
 
 < f"Your JusttPrint server is too old for this. Update JusttPrint to {MIN_SERVER_VERSION} or newer."
-> f"Seu servidor JusttPrint é antigo demais para isto. Atualize o JusttPrint para a {MIN_SERVER_VERSION} ou mais nova."
+> f"Seu servidor JusttPrint é antigo demais para isto. Atualize o JusttPrint para a versão {MIN_SERVER_VERSION} ou mais nova."
 
 < f"JusttPrint answered {response.status}"
 > f"O JusttPrint respondeu {response.status}"
@@ -66,7 +66,7 @@ x 2
 > f"Conectado como {connection['username']}"
 
 < "Tip: choose the Sliced inbox folder in JusttPrint (Print Queue) to send sliced files"
-> "Dica: escolha a pasta da Caixa de entrada de fatiados no JusttPrint (Fila de impressão) para enviar arquivos fatiados"
+> "Dica: escolha a pasta da Caixa de arquivos fatiados no JusttPrint (Fila de impressão) para enviar arquivos fatiados"
 
 < "Notes saved"
 > "Notas salvas"
@@ -84,16 +84,16 @@ x 2
 > f"Abrindo {name}…"
 
 < "Spool loaded" if data.get("spoolId") else "Slot emptied"
-> "Carretel colocado" if data.get("spoolId") else "Posição esvaziada"
+> "Carretel carregado" if data.get("spoolId") else "Posição esvaziada"
 
 < "Slice the plate first: the plugin takes off the grams the slice uses"
-> "Fatie a mesa primeiro: o plugin retira os gramas que o fatiamento usa"
+> "Fatie a placa primeiro: o plugin desconta os gramas que o fatiamento usa"
 
 < logs this print by itself when it ends, with the filament it used"
 > registra esta impressão sozinha quando termina, com o filamento que usou"
 
 < text = "Took " + ", ".join(f"{u['grams']} g off {u['name']}" for u in result.get("used", []))
-> text = "Retirou " + ", ".join(f"{u['grams']} g de {u['name']}" for u in result.get("used", []))
+> text = "Descontou " + ", ".join(f"{u['grams']} g de {u['name']}" for u in result.get("used", []))
 
 < text += ". No spool for " + ", ".join(result["missing"])
 > text += ". Sem carretel para " + ", ".join(result["missing"])
@@ -111,7 +111,7 @@ x 2
 > "Exporte um arquivo fatiado primeiro"
 
 < "JusttPrint takes sliced projects (.gcode.3mf): use Export plate sliced file"
-> "O JusttPrint aceita projetos fatiados (.gcode.3mf): use Export plate sliced file"
+> "O JusttPrint aceita projetos fatiados (.gcode.3mf): use Exportar arquivo de placa fatiada"
 
 < f"The exported file is gone: {path}"
 > f"O arquivo exportado sumiu: {path}"
@@ -120,10 +120,10 @@ x 2
 > f"Guardado junto de {result['model']['name']} e colocado na fila"
 
 < "Waiting in JusttPrint's Sliced inbox for you to choose its model"
-> "Esperando na Caixa de entrada de fatiados do JusttPrint para você escolher o modelo"
+> "Esperando na Caixa de arquivos fatiados do JusttPrint para você escolher o modelo"
 
 < "Save the project in OrcaSlicer first (File, Save Project)"
-> "Salve antes o projeto no OrcaSlicer (File, Save Project)"
+> "Salve antes o projeto no OrcaSlicer (Arquivo, Salvar Projeto)"
 
 < "The project has changes that are not saved. Upload the last saved version?"
 > "O projeto tem alterações não salvas. Enviar a última versão salva?"
@@ -197,10 +197,10 @@ x 2
 > <option value="color">Cor</option>
 
 < <option value="most">Most left</option>
-> <option value="most">Mais sobrando</option>
+> <option value="most">Mais restante</option>
 
 < <option value="least">Least left</option>
-> <option value="least">Menos sobrando</option>
+> <option value="least">Menos restante</option>
 
 < title="Load the spools again">Refresh</button>
 > title="Carregar os carretéis de novo">Atualizar</button>
@@ -224,7 +224,7 @@ x 3
 > Quando o OrcaSlicer envia uma impressão para uma impressora, os gramas do fatiamento saem dos carretéis usados.
 
 < <button id="take-off" disabled>Take this slice off my spools</button><button id="undo" hidden>Undo</button>
-> <button id="take-off" disabled>Retirar este fatiamento dos meus carretéis</button><button id="undo" hidden>Desfazer</button>
+> <button id="take-off" disabled>Descontar este fatiamento dos meus carretéis</button><button id="undo" hidden>Desfazer</button>
 
 < <h3>Filament check</h3>
 > <h3>Conferência de filamento</h3>
@@ -239,7 +239,7 @@ x 3
 > <h3>Arquivo fatiado</h3>
 
 < After Export plate sliced file, send it to JusttPrint: it is filed beside its model and queued.
-> Depois de Export plate sliced file, envie o arquivo ao JusttPrint: ele é guardado junto do modelo e colocado na fila.
+> Depois de Exportar arquivo de placa fatiada, envie o arquivo ao JusttPrint: ele é guardado junto do modelo e colocado na fila.
 
 < <button class="primary" id="send" disabled>Send to JusttPrint</button>
 > <button class="primary" id="send" disabled>Enviar ao JusttPrint</button>
@@ -273,7 +273,7 @@ x 3
 > <span>Enviar ao JusttPrint todo arquivo fatiado exportado</span>
 
 < <span>Take the filament off my spools when OrcaSlicer sends a print<br><span class="muted">The grams of the last slice, from the spools the filament check picks (loaded in that printer first). A Bambu Lab printer JusttPrint follows live logs its prints by itself.</span></span>
-> <span>Retirar o filamento dos meus carretéis quando o OrcaSlicer enviar uma impressão<br><span class="muted">Os gramas do último fatiamento, dos carretéis que a conferência de filamento escolhe (os colocados naquela impressora primeiro). Uma impressora Bambu Lab que o JusttPrint acompanha ao vivo registra as impressões sozinha.</span></span>
+> <span>Descontar o filamento dos meus carretéis quando o OrcaSlicer enviar uma impressão<br><span class="muted">Os gramas do último fatiamento, dos carretéis que a conferência de filamento escolhe (os carregados naquela impressora primeiro). Uma impressora Bambu Lab que o JusttPrint acompanha ao vivo registra as impressões sozinha.</span></span>
 
 < <span>Check the server's HTTPS certificate<br><span class="muted">Turn off only for a self-signed certificate.</span></span>
 > <span>Verificar o certificado HTTPS do servidor<br><span class="muted">Desligue só para um certificado autoassinado.</span></span>
@@ -283,7 +283,7 @@ x 3
 
 ;; ---- Escolha de carretel e detalhes ----
 < <b id="picker-title">Load a spool</b><input id="picker-q" type="search" placeholder="Search spools">
-> <b id="picker-title">Colocar um carretel</b><input id="picker-q" type="search" placeholder="Buscar carretéis">
+> <b id="picker-title">Carregar um carretel</b><input id="picker-q" type="search" placeholder="Buscar carretéis">
 
 < <button id="picker-empty">Empty this slot</button><button id="picker-cancel">Cancel</button>
 > <button id="picker-empty">Esvaziar esta posição</button><button id="picker-cancel">Cancelar</button>
@@ -309,10 +309,10 @@ x 3
 c
 
 < title="Click or Enter for details; double-click or Shift+Enter to open on the plate"
-> title="Clique ou Enter para ver os detalhes; clique duplo ou Shift+Enter para abrir na mesa"
+> title="Clique ou Enter para ver os detalhes; clique duplo ou Shift+Enter para abrir na placa"
 
 < ${opening ? 'Opening…' : 'Open on plate'}
-> ${opening ? 'Abrindo…' : 'Abrir na mesa'}
+> ${opening ? 'Abrindo…' : 'Abrir na placa'}
 
 < ${m.printCount ? ` · printed ${m.printCount}×` : ''}
 > ${m.printCount ? ` · impresso ${m.printCount}×` : ''}
@@ -343,7 +343,7 @@ c
 > emptyBox('Conecte ao JusttPrint', 'Os seus carretéis aparecem aqui quando a aba estiver conectada.', ['settings', 'Abrir Configurações'])
 
 < [[all.length, 'spools'], [grams(total), 'filament on hand'], [loaded, 'loaded in printers'], [low, 'low or empty']]
-> [[all.length, 'carretéis'], [grams(total), 'filamento em estoque'], [loaded, 'colocados em impressoras'], [low, 'com pouco ou vazios']]
+> [[all.length, 'carretéis'], [grams(total), 'filamento em estoque'], [loaded, 'carregados em impressoras'], [low, 'com pouco ou vazios']]
 
 < s.material || 'Other'
 > s.material || 'Outro'
@@ -368,7 +368,7 @@ x 2
 > title="Perto da cor do filamento ${like.need.slot} deste projeto">Filamento ${like.need.slot}</span>
 
 < '<span class="tag loaded">Loaded</span>'
-> '<span class="tag loaded">Colocado</span>'
+> '<span class="tag loaded">Carregado</span>'
 
 < ${level === 'out' ? 'empty' : 'low'}
 > ${level === 'out' ? 'vazio' : 'pouco'}
@@ -396,17 +396,17 @@ c
 > emptyBox('Ainda sem carretéis', 'Cadastre seus carretéis no JusttPrint (Filamento) para vê-los aqui e conferir as impressões com eles.')
 
 < emptyBox('No spools match', ui.project ? 'None of your spools is a material this project uses.' : 'Try another search or material.')
-> emptyBox('Nenhum carretel corresponde', ui.project ? 'Nenhum dos seus carretéis é de um material que este projeto usa.' : 'Tente outra busca ou outro material.')
+> emptyBox('Nenhum carretel compatível', ui.project ? 'Nenhum dos seus carretéis é de um material que este projeto usa.' : 'Tente outra busca ou outro material.')
 
 ;; ---- Script: aviso de versão ----
 < <b>Plugin ${esc(c.pluginUpdate)} saved</b> to <code>${esc(ui.downloaded)}</code>. Install it as before: in OrcaSlicer, Plugins, Browse plugins, Install local plugin, and choose this file.</div><button data-notice="hide">OK</button>
-> <b>Plugin ${esc(c.pluginUpdate)} salvo</b> em <code>${esc(ui.downloaded)}</code>. Instale como antes: no OrcaSlicer, Plugins, Browse plugins, Install local plugin, e escolha este arquivo.</div><button data-notice="hide">OK</button>
+> <b>Plugin ${esc(c.pluginUpdate)} salvo</b> em <code>${esc(ui.downloaded)}</code>. Instale como antes: no OrcaSlicer, Plugins, Mais opções de instalação de plugin, Instalar plugin local, e escolha este arquivo.</div><button data-notice="hide">OK</button>
 
 < <b>A newer JusttPrint plugin is available:</b> ${esc(c.pluginUpdate)} (you have ${esc(c.pluginVersion)}).</div><button class="primary" data-notice="download">Download</button><button data-notice="hide">Later</button>
 > <b>Há um plugin JusttPrint mais novo:</b> ${esc(c.pluginUpdate)} (você tem ${esc(c.pluginVersion)}).</div><button class="primary" data-notice="download">Baixar</button><button data-notice="hide">Depois</button>
 
 < <b>Update JusttPrint on your server</b> to ${esc(c.serverTooOld)} or newer (it runs ${esc(c.version)}). Until then, some parts of this tab (filters, details, changes) do not work.</div><button data-notice="hide">OK</button>
-> <b>Atualize o JusttPrint no seu servidor</b> para a ${esc(c.serverTooOld)} ou mais nova (ele está na ${esc(c.version)}). Até lá, algumas partes desta aba (filtros, detalhes, alterações) não funcionam.</div><button data-notice="hide">OK</button>
+> <b>Atualize o JusttPrint no seu servidor</b> para a versão ${esc(c.serverTooOld)} ou mais nova (ele está na ${esc(c.version)}). Até lá, algumas partes desta aba (filtros, detalhes, alterações) não funcionam.</div><button data-notice="hide">OK</button>
 
 < b.textContent = 'Downloading…'
 > b.textContent = 'Baixando…'
@@ -459,7 +459,7 @@ c
 > title="Imagem ${i + 1}"
 
 < >Open on plate</button>${edit
-> >Abrir na mesa</button>${edit
+> >Abrir na placa</button>${edit
 
 < title="${m.favorite ? 'Remove from favorites' : 'Add to favorites'}">${m.favorite ? '♥ Favorite' : '♡ Favorite'}</button>
 > title="${m.favorite ? 'Tirar dos favoritos' : 'Pôr nos favoritos'}">${m.favorite ? '♥ Favorito' : '♡ Favorito'}</button>
@@ -517,7 +517,7 @@ c
 > (sp.id === s.id ? ' (este carretel)' : ` (tem ${esc(sp.name)})`) : ' (vazia)'
 
 < <button data-do="load">Load</button>
-> <button data-do="load">Colocar</button>
+> <button data-do="load">Carregar</button>
 
 < <h4>Weigh</h4>
 > <h4>Pesar</h4>
@@ -541,7 +541,7 @@ c
 > <button data-do="dry-start">Começar a secar</button>
 
 < <h4>Load into a printer</h4>
-> <h4>Colocar em uma impressora</h4>
+> <h4>Carregar em uma impressora</h4>
 
 < ${d.finished ? '' : ' · running'}
 > ${d.finished ? '' : ' · em andamento'}
@@ -593,13 +593,13 @@ c
 > <div class="hint">A impressora vê ${esc(tray.type || 'um carretel')}</div>
 
 < title="Click to load a spool">
-> title="Clique para colocar um carretel">
+> title="Clique para carregar um carretel">
 
 < ${grams(spool.remaining)} left</div>`
 > restam ${grams(spool.remaining)}</div>`
 
 < '<div>Empty</div><div>Click to load</div>'
-> '<div>Vazia</div><div>Clique para colocar</div>'
+> '<div>Vazia</div><div>Clique para carregar</div>'
 
 < emptyBox('Connect to JusttPrint', 'Your printers show here once the tab is connected.', ['settings', 'Open Settings'])
 > emptyBox('Conecte ao JusttPrint', 'As suas impressoras aparecem aqui quando a aba estiver conectada.', ['settings', 'Abrir Configurações'])
@@ -629,10 +629,10 @@ c
 > Sem AMS. Cadastre um na página Impressoras do JusttPrint.
 
 < emptyBox('No printers yet', 'Add your printers in JusttPrint (Printers) to load spools into them here.')
-> emptyBox('Ainda sem impressoras', 'Cadastre suas impressoras no JusttPrint (Impressoras) para colocar carretéis nelas aqui.')
+> emptyBox('Ainda sem impressoras', 'Cadastre suas impressoras no JusttPrint (Impressoras) para carregar carretéis nelas aqui.')
 
 < `Load a spool: ${label}`
-> `Colocar um carretel: ${label}`
+> `Carregar um carretel: ${label}`
 
 < ${s.id === ui.picking.current ? '<span class="tag loaded">Here now</span>' : ''}
 > ${s.id === ui.picking.current ? '<span class="tag loaded">Aqui agora</span>' : ''}
@@ -641,7 +641,7 @@ c
 > ${s.where ? ` · ${s.loaded ? 'em' : ''} ${esc(s.where)}` : ''}
 
 < emptyBox('No spools', 'No spool with filament left matches.')
-> emptyBox('Sem carretéis', 'Nenhum carretel com filamento sobrando corresponde.')
+> emptyBox('Sem carretéis', 'Nenhum carretel com filamento restante é compatível.')
 
 ;; ---- Script: Esta impressão ----
 < `Last slice uses ${ls.filaments.map(
@@ -651,22 +651,22 @@ c
 > : 'Confere os filamentos do projeto com os seus carretéis. Fatie para conferir os gramas também.';
 
 < 'Undone: the filament went back to the spools.' : `Took off${lp.model ? ` for ${esc(lp.model.name)}` : ''}${lp.printer ? ` on ${esc(lp.printer.name)}` : ''}${lp.eventId ? ', logged in the print history' : ''}:`
-> 'Desfeito: o filamento voltou para os carretéis.' : `Retirado${lp.model ? ` para ${esc(lp.model.name)}` : ''}${lp.printer ? ` em ${esc(lp.printer.name)}` : ''}${lp.eventId ? ', registrado no histórico de impressões' : ''}:`
+> 'Desfeito: o filamento voltou para os carretéis.' : `Descontado${lp.model ? ` para ${esc(lp.model.name)}` : ''}${lp.printer ? ` em ${esc(lp.printer.name)}` : ''}${lp.eventId ? ', registrado no histórico de impressões' : ''}:`
 
 < ${grams(u.left)} left</span></div>`
 > restam ${grams(u.left)}</span></div>`
 
 < No spool for ${esc(lp.missing.join(', '))}: not taken off.
-> Sem carretel para ${esc(lp.missing.join(', '))}: nada retirado.
+> Sem carretel para ${esc(lp.missing.join(', '))}: nada descontado.
 
 < ${esc(lp.printer.name)} logs this print by itself when it ends, with the filament it used.
 > ${esc(lp.printer.name)} registra esta impressão sozinha quando termina, com o filamento que usou.
 
 < 'OrcaSlicer uploaded a print to the printer. If it is printing, take its filament off your spools.' : 'A print was sent.'
-> 'O OrcaSlicer enviou uma impressão para a impressora. Se ela estiver imprimindo, retire o filamento dos seus carretéis.' : 'Uma impressão foi enviada.'
+> 'O OrcaSlicer enviou uma impressão para a impressora. Se ela estiver imprimindo, desconte o filamento dos seus carretéis.' : 'Uma impressão foi enviada.'
 
 < '<div class="status-line">Taking filament off by itself is off (Settings).</div>'
-> '<div class="status-line">Retirar o filamento sozinho está desligado (Configurações).</div>'
+> '<div class="status-line">Descontar o filamento sozinho está desligado (Configurações).</div>'
 
 < 'Already done for this slice: slice again, or Undo'
 > 'Já feito para este fatiamento: fatie de novo ou clique em Desfazer'
@@ -678,10 +678,10 @@ c
 > `Será guardado junto de ${s.opened_model.name} se o nome não corresponder a nenhum modelo` : 'Pronto para enviar'
 
 < `Export plate sliced file into ${esc(s.settings.export_folder)} and it shows here.` : 'Choose the folder you export sliced files to in <button class="link" data-go="settings">Settings</button>.'
-> `Exporte com Export plate sliced file para ${esc(s.settings.export_folder)} e ele aparece aqui.` : 'Escolha a pasta para onde você exporta os arquivos fatiados em <button class="link" data-go="settings">Configurações</button>.'
+> `Exporte com Exportar arquivo de placa fatiada para ${esc(s.settings.export_folder)} e ele aparece aqui.` : 'Escolha a pasta para onde você exporta os arquivos fatiados em <button class="link" data-go="settings">Configurações</button>.'
 
 < '<div class="muted">Save the project in OrcaSlicer first (File, Save Project).</div>'
-> '<div class="muted">Salve antes o projeto no OrcaSlicer (File, Save Project).</div>'
+> '<div class="muted">Salve antes o projeto no OrcaSlicer (Arquivo, Salvar Projeto).</div>'
 
 < '<div class="status-line">This project uses no filaments to check.</div>'
 > '<div class="status-line">Este projeto não usa filamentos para conferir.</div>'
@@ -696,10 +696,11 @@ c
 > esc(n.material || 'Qualquer')
 
 < '<span class="bad">No matching spool</span>'
-> '<span class="bad">Nenhum carretel corresponde</span>'
+> '<span class="bad">Nenhum carretel compatível</span>'
 
 < (n.left == null ? 'OK' : grams(n.left) + ' left') : (n.short ? grams(n.short) + ' short' : 'Missing')
-> (n.left == null ? 'OK' : grams(n.left) + ' restantes') : (n.short ? grams(n.short) + ' a menos' : 'Faltando')
+> (n.left == null ? 'OK' : grams(n.left) + ' restantes') : (n.short ? 'faltam ' + grams(n.short) : 'Faltando')
+c
 
 ;; ---- Script: Configurações e conexão ----
 < 'Saved (leave empty to keep it)'
@@ -709,4 +710,4 @@ c
 > (c && c.error ? 'Não conectado' : 'Não conectado')
 
 < `Connected to ${s.settings.server} as ${c.username} (${c.role}).${c.slicedInbox ? '' : ' Choose the Sliced inbox folder in JusttPrint (Print Queue) to send sliced files.'}`
-> `Conectado a ${s.settings.server} como ${c.username} (${c.role}).${c.slicedInbox ? '' : ' Escolha a pasta da Caixa de entrada de fatiados no JusttPrint (Fila de impressão) para enviar arquivos fatiados.'}`
+> `Conectado a ${s.settings.server} como ${c.username} (${c.role}).${c.slicedInbox ? '' : ' Escolha a pasta da Caixa de arquivos fatiados no JusttPrint (Fila de impressão) para enviar arquivos fatiados.'}`

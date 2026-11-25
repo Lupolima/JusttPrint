@@ -44,6 +44,45 @@ function literais(js) {
   return saida;
 }
 
+// As strings do script que são código, não tela: lados de ===/!==, nomes de campo, tudo que vai dentro de send({...}) e
+// change({...}), argumentos de $('id'), closest/querySelector/matches/classList, o nível do toast(texto, 'error') e o que
+// vai para className. Traduzir qualquer uma quebra o plugin sem erro nenhum, então elas têm de ser idênticas.
+function protegidos(js) {
+  const saida = [];
+  const textos = (no) => { // todas as strings dentro de um trecho
+    (function andar(n) {
+      if (!n || typeof n.type !== 'string') return;
+      if (n.type === 'Literal' && typeof n.value === 'string') saida.push(n.value);
+      if (n.type === 'TemplateElement') saida.push(n.value.cooked);
+      for (const chave of Object.keys(n)) {
+        const v = n[chave];
+        if (Array.isArray(v)) v.forEach(andar);
+        else if (v && typeof v.type === 'string') andar(v);
+      }
+    })(no);
+  };
+  const nomeDe = (c) => (c.type === 'Identifier' ? c.name : c.type === 'MemberExpression' && c.property.type === 'Identifier' ? c.property.name : '');
+  (function andar(no) {
+    if (!no || typeof no.type !== 'string') return;
+    if (no.type === 'BinaryExpression' && ['===', '!==', '==', '!='].includes(no.operator)) textos(no.left), textos(no.right);
+    if (no.type === 'Property' && no.key.type === 'Literal') saida.push(String(no.key.value));
+    if (no.type === 'Property' && no.key.type === 'Identifier') saida.push(`chave:${no.key.name}`);
+    if (no.type === 'CallExpression') {
+      const nome = nomeDe(no.callee);
+      if (['send', 'change'].includes(nome)) no.arguments.forEach(textos);
+      if (['$', 'closest', 'querySelector', 'querySelectorAll', 'matches', 'toggle', 'add', 'remove', 'contains', 'getAttribute', 'getElementById'].includes(nome)) no.arguments.forEach(textos);
+      if (nome === 'toast' && no.arguments[1]) textos(no.arguments[1]);
+    }
+    if (no.type === 'AssignmentExpression' && nomeDe(no.left) === 'className') textos(no.right);
+    for (const chave of Object.keys(no)) {
+      const v = no[chave];
+      if (Array.isArray(v)) v.forEach(andar);
+      else if (v && typeof v.type === 'string') andar(v);
+    }
+  })(acorn.parse(js, { ecmaVersion: 2022 }));
+  return saida.sort();
+}
+
 const [comando, a, b, opcao] = process.argv.slice(2);
 if (comando === 'traduzir') {
   let entradas = lerDicionario(dicionario);
@@ -62,6 +101,6 @@ if (comando === 'traduzir') {
     ...[...html.matchAll(/(?:title|placeholder)="([^"]*)"/g)].map((m) => m[1]),
     ...literais(js)
   ];
-  console.log(JSON.stringify({ esqueleto: esqueleto(js), etiquetas, atributos, textos }));
+  console.log(JSON.stringify({ esqueleto: esqueleto(js), protegidos: protegidos(js), etiquetas, atributos, textos }));
   if (b) fs.writeFileSync(b, js); // o script avulso, para o teste rodar `node --check`
 }

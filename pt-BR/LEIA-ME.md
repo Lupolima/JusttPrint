@@ -20,7 +20,7 @@ Se o autor mudar o `index.html` ou o trecho que o `cults.js` troca, a montagem *
 
 - Corrigir ou acrescentar uma tradução: só em `i18n/pt-BR.js` (a chave é o texto em inglês, exatamente como aparece na tela).
 - Alguns scripts só funcionam com o servidor do fork (busca por coleção, contador de cache, suporte ao Cults, fila embutida). Num servidor sem essas mudanças eles não fazem nada ou voltam ao modo simples.
-- Plugin do OrcaSlicer: a versão (`PLUGIN_VERSION`) não muda, então quem já instalou o plugin em inglês não recebe aviso de versão nova: baixar o arquivo do servidor (`/api/orca/plugin.py`) e instalar de novo no OrcaSlicer. Os nomes dos menus do próprio OrcaSlicer (ex.: Export plate sliced file) ficam como o OrcaSlicer os mostra. Mensagens que vêm do servidor (`src/server/orca-plugin.js`) aparecem em inglês no plugin: não são traduzidas aqui.
+- Plugin do OrcaSlicer: a versão (`PLUGIN_VERSION`) não muda, então quem já instalou o plugin em inglês não recebe aviso de versão nova: baixar o arquivo do servidor (`/api/orca/plugin.py`) e instalar de novo no OrcaSlicer. As citações de menu do OrcaSlicer usam os nomes do OrcaSlicer em português (ex.: Exportar arquivo de placa fatiada; Plugins, Mais opções de instalação de plugin, Instalar plugin local). Mensagens que vêm do servidor (`src/server/orca-plugin.js`) aparecem em inglês no plugin: não são traduzidas aqui.
 - Acrescentar ou corrigir uma tradução do plugin: só em `plugin/orca-plugin.txt` (formato no começo do arquivo).
 - As opções das listas com valores da biblioteca (tags, títulos, autores: `USER_VALUE_LISTS` em `i18n/i18n.js`) não são traduzidas: são dados do usuário. Só a primeira escolha da lista ("All Tags", "No change", "None") é.
 

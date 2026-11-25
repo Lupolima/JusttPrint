@@ -75,7 +75,7 @@ def textos_python(texto):
 
 
 def chaves_python(texto):
-    """As strings que são nomes internos: chaves de dicionário, índices, argumentos de .get() e lados de comparação."""
+    """As strings que são nomes internos: chaves e valores de dicionário, índices, argumentos de .get(), keywords, o nível do _toast e lados de comparação."""
     achadas = []
     for no in ast.walk(ast.parse(texto)):
         if isinstance(no, ast.Dict):
@@ -84,7 +84,13 @@ def chaves_python(texto):
             achadas.append(no.slice.value)
         elif isinstance(no, ast.Call) and isinstance(no.func, ast.Attribute) and no.func.attr in ("get", "setdefault", "pop", "getheader", "partition", "startswith", "endswith"):
             achadas += [a.value for a in no.args if isinstance(a, ast.Constant)]
-        elif isinstance(no, ast.Compare):
+        elif isinstance(no, ast.Call) and isinstance(no.func, ast.Attribute) and no.func.attr == "_toast":
+            achadas += [a.value for a in no.args[1:] if isinstance(a, ast.Constant)]  # o nível: "error"
+        if isinstance(no, ast.Dict):
+            achadas += [v.value for v in no.values if isinstance(v, ast.Constant) and isinstance(v.value, str)]  # "type": "toast"
+        if isinstance(no, ast.keyword) and isinstance(no.value, ast.Constant) and isinstance(no.value.value, str):
+            achadas.append(no.value.value)  # title=, buttons=, icon=, content_type=
+        if isinstance(no, ast.Compare):
             achadas += [c.value for c in [no.left, *no.comparators] if isinstance(c, ast.Constant)]
             achadas += [e.value for c in no.comparators if isinstance(c, ast.Tuple) for e in c.elts if isinstance(e, ast.Constant)]
     return achadas
@@ -112,7 +118,7 @@ class TraducaoDoPlugin(unittest.TestCase):
     def test_python_so_muda_texto(self):
         # Com as trocas de código de fora, a árvore do Python é idêntica à do autor (só as strings mudam).
         self.assertEqual(esqueleto_python(self.original), esqueleto_python(self.texto_apenas))
-        # E com todas as trocas também: as 2 trocas de código estão só no JavaScript da página.
+        # E com todas as trocas também: as 3 trocas de código estão só no JavaScript da página.
         self.assertEqual(esqueleto_python(self.original), esqueleto_python(self.traduzido))
 
     def test_nomes_internos_intactos(self):
@@ -140,13 +146,17 @@ class TraducaoDoPlugin(unittest.TestCase):
         completo = json.loads(node("pagina", self.completo))
         # Sem as trocas de código: a estrutura do script, as etiquetas e os atributos são idênticos.
         self.assertEqual(orig["esqueleto"], so_texto["esqueleto"])
+        # 'Other' (material sem nome) é ao mesmo tempo o texto do filtro e o valor que ele compara; as 2 pontas são traduzidas juntas.
+        igualar = lambda lista: ["Other" if s == "Outro" else s for s in lista]  # noqa: E731
+        self.assertEqual(orig["protegidos"], igualar(so_texto["protegidos"]))
         self.assertEqual(orig["etiquetas"], so_texto["etiquetas"])
         self.assertEqual(orig["atributos"], so_texto["atributos"])
         # Com todas: etiquetas e atributos continuam iguais; o script só difere nas trocas marcadas "c".
+        self.assertEqual(orig["protegidos"], igualar(completo["protegidos"]))
         self.assertEqual(orig["etiquetas"], completo["etiquetas"])
         self.assertEqual(orig["atributos"], completo["atributos"])
         self.assertNotEqual(orig["esqueleto"], completo["esqueleto"])
-        self.assertEqual(sum(1 for e in entradas() if e["codigo"]), 2)
+        self.assertEqual(sum(1 for e in entradas() if e["codigo"]), 3)
 
     def test_javascript_traduzido_e_valido(self):
         avulso = os.path.join(self.pasta.name, "pagina.js")
@@ -156,9 +166,10 @@ class TraducaoDoPlugin(unittest.TestCase):
 
     def test_trocas_de_codigo_sao_as_esperadas(self):
         codigo = [e["de"] for e in entradas() if e["codigo"]]
-        self.assertEqual(len(codigo), 2)
+        self.assertEqual(len(codigo), 3)
         self.assertTrue(any("badge status" in c and "printStatus" in c for c in codigo))
         self.assertTrue(any("spool${all.length" in c for c in codigo))
+        self.assertTrue(any("n.short" in c for c in codigo))
         # O selo continua levando o valor original na classe (as cores dependem dele) e o nome em português no texto.
         self.assertIn('<span class="badge status ${esc(m.printStatus)}">${esc(STATUS_NAMES[m.printStatus] || m.printStatus)}</span>', self.traduzido)
 
@@ -169,9 +180,9 @@ class TraducaoDoPlugin(unittest.TestCase):
                 self.assertTrue(e["de"] not in self.traduzido or any(e["de"] in o["para"] for o in entradas()), e["de"][:70])
 
     def test_sem_ingles_visivel(self):
-        # Palavras só do inglês em qualquer texto de tela. Fica de fora: nomes de menu do OrcaSlicer (em inglês de propósito).
+        # Palavras só do inglês em qualquer texto de tela. Fica de fora: nomes de menu do OrcaSlicer (já traduzidos).
         palavras = re.compile(r"\b(the|your|you|and|with|from|this|that|are|not|its|has|have|was|will|left|slot|slots|spool|spools|slice|sliced|filament|filaments|printer|printers|load|loaded|empty|saved|failed|choose|settings|connect|connected|search|loading|open|close|print|printed|model|models|sent|send)\b", re.I)
-        menus = ("Export plate sliced file", "Browse plugins", "Install local plugin", "File, Save Project")
+        menus = ()  # as citações de menu do OrcaSlicer também estão em português (nada fica de fora)
         logs = ("Slice read: ", "Could not read the slice's G-code ", "Saved plugin ", "New sliced file: ", "Filament check: ", "filament used [g]", "total filament used [g]")
         paginas = json.loads(node("pagina", self.completo))["textos"]
         achados = []
