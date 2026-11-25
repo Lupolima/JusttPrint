@@ -459,6 +459,41 @@ test('the routes', async () => {
   }
 });
 
+test('pictures kept as files (thumbfile: references) show in the list and the details', async () => {
+  const crypto = require('crypto');
+  // The picture files live next to the library database (photos/model/<2 letters>/<name>).
+  const previousDbPath = process.env.JUSTTPRINT_DB_PATH;
+  process.env.JUSTTPRINT_DB_PATH = path.join(dir, 'library.db');
+  const bytes = Buffer.from('not really a png');
+  const name = `${crypto.createHash('sha256').update(bytes).digest('hex')}.png`;
+  const file = path.join(dir, 'photos', 'model', name.slice(0, 2), name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, bytes);
+  const url = `data:image/png;base64,${bytes.toString('base64')}`;
+  // One model with a list mixing a reference, a data URL and a reference whose file is gone.
+  const missing = `thumbfile:${'0'.repeat(64)}.png`;
+  const kept = add.run(path.join(library, 'Clip', 'kept.stl'), 'kept.stl', 'Kept In Files', null, 'unprinted', '2026-01-09', `thumbfile:${name}::data:image/png;base64,BBBB::${missing}`)
+    .lastInsertRowid;
+  const onlyMissing = add.run(path.join(library, 'Clip', 'gone.stl'), 'gone.stl', 'Gone Picture', null, 'unprinted', '2026-01-08', missing).lastInsertRowid;
+  const { s, base } = await server();
+  const get = (p) => fetch(base + p).then(async (r) => ({ status: r.status, body: await r.json() }));
+  try {
+    const list = (await get('/api/orca/models?q=kept')).body.models;
+    assert.strictEqual(list.length, 1);
+    assert.strictEqual(list[0].thumbnail, url, 'the list shows the first picture read from its file');
+    const gone = (await get('/api/orca/models?q=gone')).body.models;
+    assert.strictEqual(gone[0].thumbnail, null, 'a missing file is no picture, not an error');
+    const detail = (await get(`/api/orca/models/${kept}`)).body.model;
+    assert.deepStrictEqual(detail.pictures, [url, 'data:image/png;base64,BBBB'], 'the details read every picture that is there');
+    assert.deepStrictEqual((await get(`/api/orca/models/${onlyMissing}`)).body.model.pictures, []);
+  } finally {
+    s.close();
+    db.prepare('DELETE FROM models WHERE id IN (?, ?)').run(kept, onlyMissing);
+    if (previousDbPath === undefined) delete process.env.JUSTTPRINT_DB_PATH;
+    else process.env.JUSTTPRINT_DB_PATH = previousDbPath;
+  }
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

@@ -180,7 +180,7 @@ function searchModels(db, query, limit, options = {}) {
     /** @type {string | null} */
     let thumbnail = null;
     try {
-      thumbnail = gridImage(row.filePath, () => (thumb.get(row.id) || {}).thumbnail || null);
+      thumbnail = gridImage(row.filePath, () => storedPictures((thumb.get(row.id) || {}).thumbnail, true));
     } catch (_) {
       /* no picture */
     }
@@ -384,6 +384,27 @@ function maybe(fn, fallback) {
 const MAX_PICTURES = 6;
 
 /**
+ * A model's stored pictures with the ones kept as files (thumbfile: references, see
+ * src/core/thumbnail-files.js) read back as data URLs, as the rest of the app reads them. A list
+ * longer than the app's own limit, or a file that cannot be read, gives null (no picture).
+ * `first`: only the first picture is read (the list shows one).
+ * @param {string | null | undefined} stored
+ * @param {boolean} [first]
+ * @returns {string | null}
+ */
+function storedPictures(stored, first = false) {
+  if (typeof stored !== 'string' || !stored) return null;
+  const files = require('../core/thumbnail-files');
+  if (!stored.includes(files.PREFIX)) return stored;
+  try {
+    if (files.expandedLength(stored) > files.FILE_LIST_MAX_CHARS) return null;
+    return (first ? files.expandFirst(stored) : files.expand(stored)) || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
  * One model for the plugin's details window: what the website's Model Details shows (file,
  * format, size, print status, rating, designer, source, license, tags, category, folder, added),
  * its description and notes, its pictures and its print history. Null when there is none.
@@ -392,9 +413,9 @@ function modelDetail(db, id) {
   const row = db.prepare("SELECT * FROM models WHERE id = ? AND filePath NOT LIKE 'url::%'").get(id);
   if (!row) return null;
   const { parseThumbnails } = require('../core/thumbnails');
-  let pictures = parseThumbnails(row.thumbnail || '').filter((p) => typeof p === 'string' && p.startsWith('data:image'));
+  let pictures = parseThumbnails(storedPictures(row.thumbnail) || '').filter((p) => typeof p === 'string' && p.startsWith('data:image'));
   if (!pictures.length) {
-    const grid = maybe(() => require('./grid-thumbnails').gridImage(row.filePath, () => row.thumbnail || null), null);
+    const grid = maybe(() => require('./grid-thumbnails').gridImage(row.filePath, () => storedPictures(row.thumbnail, true)), null);
     if (typeof grid === 'string' && grid.startsWith('data:image')) pictures = [grid];
   }
   const tags = maybe(
