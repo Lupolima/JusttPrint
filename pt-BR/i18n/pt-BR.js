@@ -6358,6 +6358,13 @@
     // ---------------------------------------------------------------- JusttPrint 10.18.0: frase inteira com os arquivos não adicionados
     'Added {0} into {1}. Not added: {2}.': '{0} adicionado(s) em {1}. Não adicionados: {2}.',
     'Adding the files failed. Not added: {0}.': 'Falha ao adicionar os arquivos. Não adicionados: {0}.',
+
+    // ---------------------------------------------------------------- JusttPrint 10.19–10.21: plugin do OrcaSlicer (Configurações → Fatiador)
+    'JusttPrint plugin for OrcaSlicer': 'Plugin do JusttPrint para o OrcaSlicer',
+    'adds a JusttPrint tab to OrcaSlicer: search your library and open a model on the plate, check the project\'s filament against your spools, and send sliced files and projects back. It needs an OrcaSlicer build with plugins (newer than 2.4.2, or a nightly). In OrcaSlicer:': 'acrescenta uma aba JusttPrint ao OrcaSlicer: pesquise sua biblioteca e abra um modelo na mesa, confira o filamento do projeto com os seus carretéis e envie de volta arquivos fatiados e projetos. Precisa de uma versão do OrcaSlicer com plugins (mais nova que a 2.4.2, ou uma nightly). No OrcaSlicer:',
+    'Plugins → Browse plugins → Install local plugin': 'Plugins → Procurar plugins → Instalar plugin local',
+    ', choose the file, then enter this address and an API key (Settings → Authentication → API keys) in its tab.': ', escolha o arquivo e informe, na aba dele, este endereço e uma chave de API (Configurações → Autenticação → Chaves de API).',
+    'Download the OrcaSlicer plugin': 'Baixar o plugin do OrcaSlicer',
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = PT_BR;
