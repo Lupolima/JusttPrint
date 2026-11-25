@@ -472,8 +472,15 @@ test('pictures kept as files (thumbfile: references) show in the list and the de
   const url = `data:image/png;base64,${bytes.toString('base64')}`;
   // One model with a list mixing a reference, a data URL and a reference whose file is gone.
   const missing = `thumbfile:${'0'.repeat(64)}.png`;
-  const kept = add.run(path.join(library, 'Clip', 'kept.stl'), 'kept.stl', 'Kept In Files', null, 'unprinted', '2026-01-09', `thumbfile:${name}::data:image/png;base64,BBBB::${missing}`)
-    .lastInsertRowid;
+  const kept = add.run(
+    path.join(library, 'Clip', 'kept.stl'),
+    'kept.stl',
+    'Kept In Files',
+    null,
+    'unprinted',
+    '2026-01-09',
+    `thumbfile:${name}::data:image/png;base64,BBBB::${missing}`
+  ).lastInsertRowid;
   const onlyMissing = add.run(path.join(library, 'Clip', 'gone.stl'), 'gone.stl', 'Gone Picture', null, 'unprinted', '2026-01-08', missing).lastInsertRowid;
   const { s, base } = await server();
   const get = (p) => fetch(base + p).then(async (r) => ({ status: r.status, body: await r.json() }));
