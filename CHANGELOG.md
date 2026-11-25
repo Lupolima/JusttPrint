@@ -2,6 +2,47 @@
 
 All notable changes contributed via pull request are documented in this file.
 
+## [10.21.0] - 2026-11-22
+
+The OrcaSlicer plugin can now change things, filter your library, and tells you when a newer version of it is out.
+
+**Changes:**
+- **Change things from the OrcaSlicer plugin.** In a model's details: set its print status, rating and favorite, edit its notes, and log a print. In a spool's details: weigh it, start or finish drying, and load it into a printer. These need an API key with the Editor role; with a Viewer key the details stay read-only.
+- **Filter the plugin's Library** by your favorites, a tag or a category (a category includes its subcategories), next to the print status.
+- **The plugin's Library loads as you scroll**, a page at a time, instead of every model at once. It starts faster with a large library.
+- **Spools for this project.** **This project** in the plugin's Filament view shows only spools of the materials the open project uses, closest color first, and marks the ones close to a filament's color (**Filament 1**).
+- **Print photos in the plugin.** A model's print history shows the photos of each print; click one to see it large.
+- **The plugin remembers where you were**: its tab, searches, filters and sorts come back the next time you open OrcaSlicer.
+- **Keyboard in the plugin**: arrow keys move between models or spools, Enter opens the details, Shift+Enter puts a model on the plate, / jumps to the search, Esc closes.
+- **Plugin updates in OrcaSlicer.** When your JusttPrint server offers a newer plugin than the one installed, the JusttPrint tab says so under its tabs. **Download** saves it to your Downloads folder and opens that folder; install it as before (Plugins, Browse plugins, Install local plugin). When your server is too old for the plugin, the tab says which JusttPrint version to update to.
+
+**Upgrade notes:**
+- Update the server first, then install the plugin once more from **Settings → Slicer** (plugin 1.3.0). Later updates are then offered in the tab itself.
+
+## [10.20.0] - 2026-11-22
+
+The OrcaSlicer plugin shows your whole library, and the details of any model or spool you click.
+
+**Changes:**
+- **Details in the OrcaSlicer plugin.** Click a model in the **Library** view to see what the website shows about it: its pictures, file, size, print status, rating, designer, source, license, tags, category, folder, description, notes and print history. Click a spool in the **Filament** view for grams left and when it runs out, where it is, brand, colors, temperatures, price, shop, notes, photo, weighings and drying. **Open in JusttPrint** opens the page on the website in your browser. Double-click a model to put it on the plate, as before.
+
+**Fixes:**
+- **OrcaSlicer plugin: the Library view shows all your models.** It no longer stops after 30 with a **Show more** button; it keeps loading until every model is there.
+
+**Upgrade notes:**
+- To get these, download the plugin again from **Settings → Slicer** and reinstall it in OrcaSlicer (**Plugins → Install local plugin**).
+
+## [10.19.0] - 2026-11-22
+
+JusttPrint now has a plugin for OrcaSlicer: your library, your spools and your printers in a tab inside the slicer.
+
+**Changes:**
+- **JusttPrint plugin for OrcaSlicer.** Download it from **Settings → Slicer**, install it in OrcaSlicer (**Plugins → Install local plugin**), then enter your JusttPrint address and an API key (**Settings → Authentication → API keys**) in the tab's Settings. A **JusttPrint** tab then shows your whole library (search, filter by printed or not, sort) and opens any model on the plate, lists all your spools with their colors, grams left and where they are, checks the project's filament (and, after slicing, the grams) against your spools, sends each sliced file to the Sliced files inbox to be filed and queued, and saves the project to the Upload folder. When OrcaSlicer sends a print, its filament comes off your spools (with **Undo**), and the **Printers** view lets you load spools into each printer's AMS slots and holder.
+
+**Upgrade notes:**
+- Nothing to do unless you want the plugin. It needs an OrcaSlicer build with plugins (newer than 2.4.2, or a nightly). To send files back and take filament off your spools, the API key needs the Editor role; sending sliced files also needs the Sliced files inbox folder (Queue page).
+- For a Bambu Lab printer to be recognised when you print from OrcaSlicer, give it its serial number on JusttPrint's Printers page; otherwise pick the printer in the tab's **Printers** view.
+
 ## [10.18.0] - 2026-11-08
 
 Fixes and speed-ups sent in by a JusttPrint user, Lupolima. Thank you!
