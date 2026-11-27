@@ -4,6 +4,7 @@
 require('./ai');
 require('./alerts');
 require('./categories');
+require('./capas-site');
 require('./collections');
 require('./backup');
 require('./context-menu');

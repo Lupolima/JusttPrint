@@ -161,4 +161,4 @@ async function thingiversePictures(id, fetchImpl) {
   }
 }
 
-module.exports = { HOSTS, allowedHost, mediaOf, saveSiteMedia, thingiversePictures };
+module.exports = { HOSTS, MAX_FILE_BYTES, allowedHost, mediaOf, sameImage, saveSiteMedia, thingiversePictures };

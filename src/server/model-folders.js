@@ -845,6 +845,7 @@ function reapplyCoversOf(filePaths) {
 module.exports = {
   ARCHIVES_DIR,
   allFolders,
+  COVER_TYPES,
   KINDS,
   KIND_NAMES,
   MIME_TYPES,

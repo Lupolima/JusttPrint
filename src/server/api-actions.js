@@ -112,6 +112,10 @@ const ACTIONS = {
   'fila-parar': [],
   'fila-salvar-config': ['object'],
   'fila-salvar-listas': ['object'],
+  // Site covers for older downloads (admins; capas-site.js).
+  'capas-site-iniciar': ['object?'],
+  'capas-site-estado': [],
+  'capas-site-parar': [],
 
   // Scanning and library folders
   'load-directory': [],
