@@ -6,6 +6,7 @@
  * WebSocket like a browser, identified by a secret cookie.
  */
 const crypto = require('crypto');
+const { EventEmitter } = require('events');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -28,6 +29,8 @@ let workerPage = null;
 /** @type {NodeJS.Timeout | undefined} */
 let restartTimer;
 let stopped = false;
+/** 'connected' when the worker page's WebSocket attaches, 'stopped' when Chromium goes away (ipc/thumbnails.js). */
+const workerEvents = new EventEmitter();
 
 /** True for the WebSocket upgrade request that carries the worker's cookie. */
 function isWorkerRequest(req) {
@@ -38,6 +41,7 @@ function isWorkerRequest(req) {
 /** The WebSocket server calls these when the worker connects and when any socket closes. */
 function attach(ws) {
   socket = ws;
+  workerEvents.emit('connected');
 }
 function detach(ws) {
   if (socket === ws) socket = null;
@@ -118,6 +122,7 @@ async function start(options) {
       workerPage = null;
       socket = null;
       if (stopped) return;
+      workerEvents.emit('stopped');
       console.warn('[Thumbnail worker] Chromium stopped; restarting in 10 seconds');
       clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
@@ -171,6 +176,19 @@ function stop() {
     } catch (_) {
       /* already gone */
     }
+  }
+}
+
+/** Kill Chromium so it starts again ('disconnected' above): its page stopped answering. */
+function restart() {
+  socket = null;
+  const current = browser;
+  if (!current) return;
+  try {
+    const child = current.process();
+    if (child) child.kill('SIGKILL');
+  } catch (_) {
+    /* already gone */
   }
 }
 
@@ -231,4 +249,4 @@ async function resizeImage(dataUrl, maxDimension, quality) {
   );
 }
 
-module.exports = { COOKIE, isWorkerRequest, attach, detach, ready, send, start, stop, webglInfo, resizeImage };
+module.exports = { COOKIE, isWorkerRequest, attach, detach, ready, send, start, stop, restart, workerEvents, webglInfo, resizeImage };

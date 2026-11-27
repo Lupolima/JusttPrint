@@ -9,6 +9,7 @@ const { loadFirstThumbnailForModel, loadThumbnailForModel, parseThumbnails, read
 const { getModelByFilePath } = require('../../core/models');
 const { addMultipleThumbnails, addThumbnailToModel, saveThumbnail, setDefaultThumbnailIndex } = require('../../core/thumbnail-store');
 const gridThumbnails = require('../grid-thumbnails');
+const jobWatch = require('../thumbnail-job-watch');
 
 ipcMain.handle('save-thumbnail', async (event, filePath, thumbnail) => {
   try {
@@ -71,12 +72,13 @@ async function startServerThumbnailJobInternal(mode) {
 
   const jobMode = mode === 'all' ? 'all' : 'missing';
   serverThumbnailJob = { status: 'running', mode: jobMode, cancelRequested: false };
+  const jobId = jobWatch.begin(() => releaseStuckJob(`No thumbnail progress for ${jobWatch.STALL_MS / 60000} minutes`, { restartWorker: true }));
 
   try {
     if (jobMode === 'all') {
       database.db.prepare('UPDATE models SET thumbnail = NULL').run();
     }
-    thumbnailWorker.send('run-server-thumbnail-job', { mode: jobMode });
+    thumbnailWorker.send('run-server-thumbnail-job', { mode: jobMode, jobId });
     broadcastThumbnailJobEvent('thumbnail-job-progress', {
       phase: jobMode === 'all' ? 'Starting regeneration on the JusttPrint backend...' : 'Starting generation on the JusttPrint backend...',
       processed: 0,
@@ -85,6 +87,7 @@ async function startServerThumbnailJobInternal(mode) {
     });
     return { success: true, mode: jobMode };
   } catch (error) {
+    jobWatch.end();
     serverThumbnailJob = { status: 'idle', mode: null, cancelRequested: false };
     console.error('[Server thumbnails] Failed to start job:', error);
     return { success: false, error: error.message || String(error) };
@@ -113,6 +116,8 @@ ipcMain.handle('cancel-server-thumbnail-job', async () => {
 });
 
 ipcMain.handle('report-server-thumbnail-progress', async (_event, progress) => {
+  if (!jobWatch.isCurrent(progress)) return true;
+  jobWatch.progressed();
   broadcastThumbnailJobEvent('thumbnail-job-progress', progress || {});
   return true;
 });
@@ -122,6 +127,11 @@ let startedByPerson = false;
 
 ipcMain.handle('report-server-thumbnail-complete', async (_event, result) => {
   const info = result || {};
+  if (!jobWatch.isCurrent(info)) {
+    console.warn('[Server thumbnails] Ignoring the end of a job that was already given up');
+    return true;
+  }
+  jobWatch.end();
   console.log(`[Server thumbnails] Job ${info.cancelled ? 'cancelled' : 'finished'}: ${Number(info.count) || 0} rendered`);
   if (startedByPerson && !info.cancelled) {
     const notifications = require('../notifications');
@@ -147,18 +157,66 @@ ipcMain.handle('report-server-thumbnail-complete', async (_event, result) => {
   }
   broadcastThumbnailJobEvent('thumbnail-job-complete', result || {});
   events.broadcast('refresh-grid');
+  startWantedJob();
   return true;
 });
 
 ipcMain.handle('report-server-thumbnail-error', async (_event, errorInfo) => {
+  if (!jobWatch.isCurrent(errorInfo)) return true;
+  jobWatch.end();
   console.error('[Server thumbnails] Job failed:', (errorInfo && errorInfo.message) || 'unknown error');
   serverThumbnailJob = { status: 'idle', mode: null, cancelRequested: false };
   startedByPerson = false;
   const message = (errorInfo && (errorInfo.message || errorInfo.error)) || String(errorInfo || 'Thumbnail job failed');
   require('../notifications').notify({ level: 'error', title: 'Thumbnails stopped with an error', body: message, minRole: 'editor' });
   broadcastThumbnailJobEvent('thumbnail-job-error', { error: message });
+  startWantedJob();
   return true;
 });
+
+/**
+ * Give up the running job when the worker cannot finish it (thumbnail-job-watch.js): the job
+ * goes back to idle, with the same notice as a job that failed. When it stalled, the worker page
+ * is told to stop and Chromium is restarted, since a page stuck on one model would also ignore
+ * the next job.
+ */
+function releaseStuckJob(reason, { restartWorker = false } = {}) {
+  if (!thumbnailJobRunning()) return;
+  console.warn(`[Server thumbnails] ${reason}: the job is marked stopped`);
+  if (restartWorker) {
+    try {
+      if (thumbnailWorker.ready()) thumbnailWorker.send('cancel-server-thumbnail-job');
+    } catch (_) {
+      /* restarted below */
+    }
+    thumbnailWorker.restart();
+  }
+  jobWatch.end();
+  serverThumbnailJob = { status: 'idle', mode: null, cancelRequested: false };
+  startedByPerson = false;
+  const body = `${reason}. Files not drawn yet get their thumbnails with Generate Missing Thumbnails.`;
+  require('../notifications').notify({ level: 'error', title: 'Thumbnails stopped with an error', body, minRole: 'editor' });
+  broadcastThumbnailJobEvent('thumbnail-job-error', { error: body });
+  startWantedJob();
+}
+
+/** Generate Missing after a scan with new models: now, or when the running job ends (or the worker is back). */
+function requestMissingThumbnails(source) {
+  if (thumbnailWorker.ready() && !thumbnailJobRunning()) {
+    startServerThumbnailJobInternal('missing').catch((error) => console.error(`${source} thumbnail job:`, error.message));
+  } else {
+    jobWatch.refused(source);
+  }
+}
+
+/** The Generate Missing a scan asked for while it could not start. */
+function startWantedJob() {
+  if (thumbnailJobRunning() || !thumbnailWorker.ready() || !jobWatch.takeWanted()) return;
+  startServerThumbnailJobInternal('missing').catch((error) => console.error('[Server thumbnails] thumbnail job:', error.message));
+}
+
+thumbnailWorker.workerEvents.on('connected', () => setImmediate(startWantedJob));
+thumbnailWorker.workerEvents.on('stopped', () => releaseStuckJob('The thumbnail renderer stopped during the job'));
 
 ipcMain.handle('get-server-thumbnail-job-status', async () => {
   return {
@@ -394,4 +452,4 @@ ipcMain.handle('get-models-with-default-thumbnails', async () => {
   }
 });
 
-module.exports = { requestThumbnailJobCancel, startServerThumbnailJobInternal, thumbnailJobRunning };
+module.exports = { requestMissingThumbnails, requestThumbnailJobCancel, startServerThumbnailJobInternal, thumbnailJobRunning };

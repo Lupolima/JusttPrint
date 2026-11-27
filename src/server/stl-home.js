@@ -1,13 +1,12 @@
 'use strict';
 
 const events = require('./events');
-const thumbnailWorker = require('./thumbnail-worker');
 const { getSettingValueOr } = require('../core/settings');
 const { getScanExcludeNames, readStlHomeDirectories } = require('../core/library-paths');
 const { compileExcludeDirs, isExcludedDir, shouldSkipDirectoryName } = require('../core/scan-skip');
 const { ChangeQueue, TreeWatcher } = require('./folder-watch');
 const { readStlHomeExcludeDirectories, removeMissingIn, scanDirectoryHandler } = require('./ipc/scan');
-const { startServerThumbnailJobInternal, thumbnailJobRunning } = require('./ipc/thumbnails');
+const { requestMissingThumbnails } = require('./ipc/thumbnails');
 
 /**
  * Event for scans the server starts itself: progress goes to every connected browser, but not
@@ -85,9 +84,7 @@ async function runServerStlHomeScan(reason) {
     }
     events.broadcast('refresh-grid');
     noteNewModels(newModels);
-    if (newModels > 0 && thumbnailWorker.ready() && !thumbnailJobRunning()) {
-      startServerThumbnailJobInternal('missing').catch((error) => console.error('[STL Home] thumbnail job:', error.message));
-    }
+    if (newModels > 0) requestMissingThumbnails('[STL Home]');
   } finally {
     serverStlHomeScanRunning = false;
   }
@@ -155,9 +152,7 @@ async function rescanChangedFolders(root, folders) {
     console.log(`[Watch] Rescanned ${folders.length} folder(s) under ${root}: ${newModels} new`);
     events.broadcast('refresh-grid');
     noteNewModels(newModels);
-    if (newModels > 0 && thumbnailWorker.ready() && !thumbnailJobRunning()) {
-      startServerThumbnailJobInternal('missing').catch((error) => console.error('[Watch] thumbnail job:', error.message));
-    }
+    if (newModels > 0) requestMissingThumbnails('[Watch]');
     return true;
   } finally {
     watchScanRunning = false;
@@ -181,9 +176,7 @@ async function scanUploadedFolder(folder, root, { isStlHomeScan = false } = {}) 
   }
   console.log(`[Upload] Scanned ${folder}: ${newModels} new`);
   events.broadcast('refresh-grid');
-  if (newModels > 0 && thumbnailWorker.ready() && !thumbnailJobRunning()) {
-    startServerThumbnailJobInternal('missing').catch((error) => console.error('[Upload] thumbnail job:', error.message));
-  }
+  if (newModels > 0) requestMissingThumbnails('[Upload]');
   return newModels;
 }
 
