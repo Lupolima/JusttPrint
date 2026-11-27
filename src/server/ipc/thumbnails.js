@@ -10,6 +10,15 @@ const { getModelByFilePath } = require('../../core/models');
 const { addMultipleThumbnails, addThumbnailToModel, saveThumbnail, setDefaultThumbnailIndex } = require('../../core/thumbnail-store');
 const gridThumbnails = require('../grid-thumbnails');
 const jobWatch = require('../thumbnail-job-watch');
+const chromiumRecycle = require('../chromium-recycle');
+
+/** What chromium-recycle.js needs to start Chromium again when it holds too much memory. */
+const recycleWorker = {
+  memoryMb: () => thumbnailWorker.memoryMb(),
+  stopJob: () => thumbnailWorker.send('cancel-server-thumbnail-job'),
+  restart: () => thumbnailWorker.restart(),
+  resume: () => jobWatch.refused('[Thumbnail worker]')
+};
 
 ipcMain.handle('save-thumbnail', async (event, filePath, thumbnail) => {
   try {
@@ -118,6 +127,7 @@ ipcMain.handle('cancel-server-thumbnail-job', async () => {
 ipcMain.handle('report-server-thumbnail-progress', async (_event, progress) => {
   if (!jobWatch.isCurrent(progress)) return true;
   jobWatch.progressed();
+  chromiumRecycle.onProgress(recycleWorker, progress && progress.jobId);
   broadcastThumbnailJobEvent('thumbnail-job-progress', progress || {});
   return true;
 });
@@ -157,6 +167,7 @@ ipcMain.handle('report-server-thumbnail-complete', async (_event, result) => {
   }
   broadcastThumbnailJobEvent('thumbnail-job-complete', result || {});
   events.broadcast('refresh-grid');
+  chromiumRecycle.onJobEnd(recycleWorker, info.jobId);
   startWantedJob();
   return true;
 });
@@ -170,6 +181,7 @@ ipcMain.handle('report-server-thumbnail-error', async (_event, errorInfo) => {
   const message = (errorInfo && (errorInfo.message || errorInfo.error)) || String(errorInfo || 'Thumbnail job failed');
   require('../notifications').notify({ level: 'error', title: 'Thumbnails stopped with an error', body: message, minRole: 'editor' });
   broadcastThumbnailJobEvent('thumbnail-job-error', { error: message });
+  chromiumRecycle.onJobEnd(recycleWorker, errorInfo && errorInfo.jobId);
   startWantedJob();
   return true;
 });

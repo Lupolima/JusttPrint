@@ -222,6 +222,12 @@ async function webglInfo() {
   });
 }
 
+/** Memory (MB) held by Chromium and all its processes, or null when not running or unknown (chromium-recycle.js). */
+function memoryMb() {
+  const child = browser && browser.process();
+  return child && child.pid ? require('./chromium-recycle').processTreeMb(child.pid) : null;
+}
+
 /**
  * A smaller copy of an image (a data URL): at most `maxDimension` px on its longest side, as WebP
  * (it keeps transparency). Answers { width, height, dataUrl } with the original's size, or null
@@ -232,4 +238,4 @@ function resizeImage(dataUrl, maxDimension, quality) {
   return require('./resize-page').shrink(browser, dataUrl, maxDimension, quality);
 }
 
-module.exports = { COOKIE, isWorkerRequest, attach, detach, ready, send, start, stop, restart, workerEvents, webglInfo, resizeImage };
+module.exports = { COOKIE, isWorkerRequest, attach, detach, ready, send, start, stop, restart, workerEvents, webglInfo, resizeImage, memoryMb };
