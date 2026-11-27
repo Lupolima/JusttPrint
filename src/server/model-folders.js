@@ -348,12 +348,25 @@ async function coverImage(filePath, deps = {}) {
   if (stat.size > COVER_MAX_BYTES) return null;
   const original = `data:${MIME_TYPES[ext].split(';')[0]};base64,${fs.readFileSync(filePath).toString('base64')}`;
   const resizeImage = resize || require('./thumbnail-worker').resizeImage;
+  /** @type {Error | null} */
+  let failure = null;
   const made = await Promise.resolve()
     .then(() => resizeImage(original, COVER_MAX_DIMENSION, COVER_QUALITY))
-    .catch(() => null);
+    .catch((error) => {
+      failure = error;
+      return null;
+    });
   if (made && made.dataUrl && made.dataUrl.length < original.length) return made.dataUrl;
   // No Chromium (or it is not smaller): the picture itself, when the grid can show it.
-  return ext !== '.svg' && original.length <= COVER_MAX_RAW_CHARS ? original : null;
+  if (ext !== '.svg' && original.length <= COVER_MAX_RAW_CHARS) return original;
+  // Otherwise say why it was not made smaller, not that browsers cannot show the type.
+  const name = path.basename(filePath);
+  if (failure) throw new Error(`${name} cannot be a cover: it could not be made smaller (${/** @type {Error} */ (failure).message})`);
+  if (!made)
+    throw new Error(
+      `${name} cannot be a cover now: the server's thumbnail renderer (Chromium) is not available, and the picture is too large to use as it is. Try again in a minute.`
+    );
+  return null;
 }
 
 /**
@@ -562,8 +575,15 @@ async function saveFromSite(dir, url, name = null, options = {}) {
     .trim()
     .toLowerCase();
   let fileName = plainFileName(name || decodeURIComponent(new URL(url).pathname.split('/').pop() || ''));
+  /** @type {Buffer | null} */
+  let body = null;
   if (!kindOf(fileName)) {
-    const ext = Object.keys(MIME_TYPES).find((e) => MIME_TYPES[e].split(';')[0] === type);
+    let ext = Object.keys(MIME_TYPES).find((e) => MIME_TYPES[e].split(';')[0] === type);
+    // Some sites send pictures as octet-stream: the first bytes say which (picture-sniff.js).
+    if (!ext && (type === 'application/octet-stream' || type === 'binary/octet-stream')) {
+      body = await readLimited(response, maxBytes);
+      ext = require('./picture-sniff').pictureExtension(body) || undefined;
+    }
     if (!ext) throw new Error(`Not a picture, video or document (${type || 'no type'})`);
     fileName = `${fileName || 'file'}${ext}`;
   }
@@ -575,7 +595,7 @@ async function saveFromSite(dir, url, name = null, options = {}) {
   if (type && type !== 'application/octet-stream' && type !== 'binary/octet-stream' && !type.startsWith(`${family}/`) && type !== expected) {
     throw new Error(`${fileName}: the site sent ${type}`);
   }
-  const body = await readLimited(response, maxBytes);
+  if (!body) body = await readLimited(response, maxBytes);
   const target = path.join(folder, KINDS[fileKind].dir);
   fs.mkdirSync(target, { recursive: true });
   const tempPath = path.join(target, `.justtprint-${crypto.randomBytes(6).toString('hex')}.part`);
