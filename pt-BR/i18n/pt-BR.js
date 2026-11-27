@@ -3931,6 +3931,8 @@
     'Thumbnails finished': 'Miniaturas concluídas',
     '{0} rendered.': '{0} gerada(s).',
     'Thumbnails stopped with an error': 'As miniaturas pararam com um erro',
+    'No thumbnail progress for {0} minutes. Files not drawn yet get their thumbnails with Generate Missing Thumbnails.': 'Nenhum avanço nas miniaturas por {0} minutos. Os arquivos que ainda não foram desenhados ganham miniatura em "Gerar miniaturas faltantes".',
+    'The thumbnail renderer stopped during the job. Files not drawn yet get their thumbnails with Generate Missing Thumbnails.': 'O gerador de miniaturas parou no meio do trabalho. Os arquivos que ainda não foram desenhados ganham miniatura em "Gerar miniaturas faltantes".',
     'Cannot delete thumbnail: model must have at least one thumbnail': 'Não é possível excluir a miniatura: o modelo precisa ter pelo menos uma',
     'Invalid thumbnail index': 'Índice de miniatura inválido',
     'Cannot delete the active thumbnail': 'Não é possível excluir a miniatura em uso',
