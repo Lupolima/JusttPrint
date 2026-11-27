@@ -17,6 +17,8 @@
  * Time without any progress before a job is given up. One model is at most a few minutes in the
  * worker (a 3MF may load for 2 minutes, then render with software WebGL on a small CPU), so
  * 15 minutes is far more than any model takes and still frees the job the same hour.
+ * The time counts from the start of the job: the page lists the models to draw before its first
+ * report, so a list that took longer than this would also end the job.
  */
 const STALL_MS = 15 * 60 * 1000;
 
@@ -49,7 +51,11 @@ function begin(stalled) {
   return currentId;
 }
 
-/** A report belongs to the running job. Reports without an id (older pages) are taken as before. */
+/**
+ * A report belongs to the running job. Reports without an id (older pages) are taken as before.
+ * The worker page always sends the id, so only an old page could send a late report without one
+ * after a job was given up; that report would then be taken for the current job.
+ */
 function isCurrent(report) {
   const id = report && report.jobId;
   return id === undefined || id === null || id === currentId;
