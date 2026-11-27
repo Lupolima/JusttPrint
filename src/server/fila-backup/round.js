@@ -128,6 +128,8 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
   let sawLimit = false;
   /** @type {Promise<unknown> | null} */
   let hung = null;
+  /** The queued collections the site could not list in this round, in list order. @type {{ link: string, erro: string, error: unknown }[]} */
+  const unreadable = [];
 
   /** The file is a copy for scripts outside; failing to write it never stops the round. @param {boolean} ocupado */
   const writeFile = (ocupado) => {
@@ -469,7 +471,21 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
     // The queued collections, in list order (script:287-341).
     for (const colecao of lists.colecoes) {
       checkStop();
-      const lista = (await actions.listLinks(colecao)) || {};
+      /** @type {{ title?: string, links?: string[] }} */
+      let lista;
+      try {
+        lista = (await actions.listLinks(colecao)) || {};
+      } catch (error) {
+        // Only reading the list from the site is caught: a collection it cannot list (private, all its
+        // models hidden, gone, a network hiccup) is said once and skipped. Anything after this (the
+        // database, a download, the limit, the robot check, a stop) still ends the round as before.
+        const erro = String((error && /** @type {any} */ (error).message) || error);
+        unreadable.push({ link: colecao, erro, error });
+        say(`${colecao}: não consegui ler a coleção, pulei: ${erro}`);
+        painel.colecoes.push({ titulo: colecao, link: colecao, total: 0, faltam: 0, so_stl: [], erro });
+        publish();
+        continue;
+      }
       const links = lista.links || [];
       const seen = ((await actions.checkLinks(links.join('\n'))) || {}).links || [];
       const hasFile = (/** @type {any} */ v) => !!(v.existing && !String(v.existing.filePath).startsWith('url::'));
@@ -514,6 +530,9 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
       }
     }
 
+    // None could be listed (no internet, the site down): the round ends in "erro", as when the first one failed.
+    if (unreadable.length && unreadable.length === lists.colecoes.length) throw unreadable[0].error;
+
     // The library's link-only MakerWorld models, from any collection or none (script:345-369).
     /** @type {string[]} */
     const online = [];
@@ -539,8 +558,16 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
 
   try {
     await body();
-    say(`todas as coleções da lista e os links da biblioteca estão com arquivo (${baixados} baixados nesta rodada)`);
-    setState('fim');
+    if (unreadable.length) {
+      const n = unreadable.length;
+      say(
+        `${n === 1 ? '1 coleção da lista não pôde ser lida' : `${n} coleções da lista não puderam ser lidas`}; as outras e os links da biblioteca estão com arquivo (${baixados} baixados nesta rodada)`
+      );
+      setState('fim', '', { motivo: 'colecoes', mensagem: unreadable.map((u) => `${u.link}: ${u.erro}`).join('; ') });
+    } else {
+      say(`todas as coleções da lista e os links da biblioteca estão com arquivo (${baixados} baixados nesta rodada)`);
+      setState('fim');
+    }
     return { fim: 'fim', baixados, hung };
   } catch (error) {
     if (error instanceof RoundEnd) return { fim: error.fim, baixados, hung };

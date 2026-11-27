@@ -692,7 +692,8 @@ test('R-erro: an action that throws ends the round in "erro" with the message (V
   });
   assert.deepStrictEqual(result, { fim: 'erro', baixados: 0, hung: null });
   assert.ok(errors.length >= 1, 'also reported on the console');
-  assert.deepStrictEqual(w.texts(), ['ERRO: sem rede']);
+  // the only collection could not be listed: said for it, then the round's error (R-colecao)
+  assert.deepStrictEqual(w.texts(), [`${COL(1)}: não consegui ler a coleção, pulei: sem rede`, 'ERRO: sem rede']);
   assert.deepStrictEqual(w.lastFile(), { situacao: 'erro', link: '', quando: S0, conta: '', ocupado: false, mensagem: 'sem rede' });
   const state = /** @type {any} */ (tables.readState(w.db));
   assert.strictEqual(state.situacao, 'erro');
@@ -1397,6 +1398,156 @@ test('R-organizar: a download without the path of its file is not placed, and sa
     [['/biblioteca/900004/900004.3mf']]
   );
   assert.ok(w.texts().includes(`Exemplo 1: ${M(1)} foi baixado sem o caminho do arquivo; não foi colocado em coleção`), w.texts().join('\n'));
+});
+
+// ---------------------------------------------------------------- R-colecao
+
+const HIDDEN = 'MakerWorld lists no models in this collection (it may be private)';
+
+test('R-colecao: a collection the site cannot list is skipped — the next ones are checked and downloaded; one log line; the panel row has the error', async () => {
+  const w = setup({
+    colecoes: [COL(1), COL(2), COL(3)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] }, [COL(2)]: new Error(HIDDEN), [COL(3)]: { title: 'Exemplo 3', links: [M(3)] } },
+    library: { [M(1)]: 'url::' + M(1), [M(3)]: 'url::' + M(3) }
+  });
+  const result = await w.run();
+  assert.deepStrictEqual(result, { fim: 'fim', baixados: 2, hung: null });
+  assert.deepStrictEqual(
+    w.callsOf('listLinks').map((c) => c.arg),
+    [COL(1), COL(2), COL(3)]
+  );
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => c.arg),
+    [M(1), M(3)]
+  );
+  const skipped = w.texts().filter((t) => t.includes(COL(2)));
+  assert.deepStrictEqual(skipped, [`${COL(2)}: não consegui ler a coleção, pulei: ${HIDDEN}`]);
+  assert.ok(!w.texts().some((t) => t.startsWith('todas as coleções')), w.texts().join('\n'));
+  assert.strictEqual(
+    w.texts()[w.texts().length - 1],
+    '1 coleção da lista não pôde ser lida; as outras e os links da biblioteca estão com arquivo (2 baixados nesta rodada)'
+  );
+  const state = /** @type {any} */ (tables.readState(w.db));
+  assert.deepStrictEqual(state.painel.colecoes[1], { titulo: COL(2), link: COL(2), total: 0, faltam: 0, so_stl: [], erro: HIDDEN });
+  assert.strictEqual(state.painel.colecoes[2].titulo, 'Exemplo 3');
+  assert.strictEqual(state.situacao, 'fim');
+  assert.strictEqual(state.motivo, 'colecoes');
+  assert.strictEqual(state.mensagem, `${COL(2)}: ${HIDDEN}`);
+  assert.deepStrictEqual(w.lastFile(), {
+    situacao: 'fim',
+    link: '',
+    quando: w.lastFile().quando,
+    conta: '',
+    ocupado: false,
+    motivo: 'colecoes',
+    mensagem: `${COL(2)}: ${HIDDEN}`
+  });
+});
+
+test('R-colecao: two unreadable collections → two lines, "2 coleções"; the next round says each once more and a clean round clears the motivo', async () => {
+  const w = setup({
+    colecoes: [COL(1), COL(2), COL(3)],
+    remote: { [COL(1)]: new Error('MakerWorld answered 500'), [COL(2)]: { title: 'Exemplo 2', links: [] }, [COL(3)]: new Error(HIDDEN) }
+  });
+  await w.run();
+  await w.run();
+  assert.strictEqual(w.texts().filter((t) => t.includes(COL(1))).length, 2);
+  assert.strictEqual(w.texts().filter((t) => t.includes(COL(3))).length, 2);
+  assert.ok(w.texts().includes('2 coleções da lista não puderam ser lidas; as outras e os links da biblioteca estão com arquivo (0 baixados nesta rodada)'));
+  assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).mensagem, `${COL(1)}: MakerWorld answered 500; ${COL(3)}: ${HIDDEN}`);
+  tables.saveLists(w.db, { colecoes: [COL(2)], ignorar: [] });
+  await w.run();
+  const state = /** @type {any} */ (tables.readState(w.db));
+  assert.strictEqual(state.situacao, 'fim');
+  assert.strictEqual(state.motivo, undefined);
+  assert.strictEqual(state.mensagem, undefined);
+});
+
+test('R-colecao: after an unreadable collection, the robot check and the limit still end the round; the next collection is not listed', async () => {
+  const robot = setup({
+    colecoes: [COL(1), COL(2), COL(3)],
+    remote: { [COL(1)]: new Error(HIDDEN), [COL(2)]: { title: 'Exemplo 2', links: [M(2)] }, [COL(3)]: { title: 'Exemplo 3', links: [] } },
+    library: { [M(2)]: 'url::' + M(2) },
+    imports: { [M(2)]: [{ status: 'link-only', warning: ROBOT_WARNING }] }
+  });
+  assert.strictEqual((await robot.run()).fim, 'verificacao');
+  assert.deepStrictEqual(
+    robot.callsOf('listLinks').map((c) => c.arg),
+    [COL(1), COL(2)]
+  );
+  assert.strictEqual(/** @type {any} */ (tables.readState(robot.db)).situacao, 'verificacao');
+
+  const limit = setup({
+    colecoes: [COL(1), COL(2), COL(3)],
+    remote: { [COL(1)]: new Error(HIDDEN), [COL(2)]: { title: 'Exemplo 2', links: [M(2)] }, [COL(3)]: { title: 'Exemplo 3', links: [] } },
+    library: { [M(2)]: 'url::' + M(2) },
+    imports: { [M(2)]: [{ status: 'link-only', warning: LIMIT_WARNING }] }
+  });
+  assert.strictEqual((await limit.run()).fim, 'limite');
+  assert.deepStrictEqual(
+    limit.callsOf('listLinks').map((c) => c.arg),
+    [COL(1), COL(2)]
+  );
+});
+
+test('R-colecao: Stop round asked after an unreadable collection still stops before the next one', async () => {
+  const w = setup({
+    colecoes: [COL(1), COL(2), COL(3)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [] }, [COL(2)]: new Error(HIDDEN), [COL(3)]: { title: 'Exemplo 3', links: [] } }
+  });
+  const result = await w.run({ shouldStop: () => (w.callsOf('listLinks').length >= 2 ? 'pedido' : null) });
+  assert.strictEqual(result.fim, 'parada');
+  assert.deepStrictEqual(
+    w.callsOf('listLinks').map((c) => c.arg),
+    [COL(1), COL(2)]
+  );
+  assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).motivo, 'pedido');
+});
+
+test('R-colecao: every collection unreadable (no internet) → "erro" with the first message, each said once, link-only models not tried', async () => {
+  const w = setup({
+    colecoes: [COL(1), COL(2)],
+    remote: { [COL(1)]: new Error('getaddrinfo EAI_AGAIN api.bambulab.com'), [COL(2)]: new Error('fetch failed') },
+    library: { [M(5)]: 'url::' + M(5) }
+  });
+  /** @type {any} */
+  let result;
+  await quietErrors(async () => {
+    result = await w.run();
+  });
+  assert.deepStrictEqual(result, { fim: 'erro', baixados: 0, hung: null });
+  assert.deepStrictEqual(w.texts(), [
+    `${COL(1)}: não consegui ler a coleção, pulei: getaddrinfo EAI_AGAIN api.bambulab.com`,
+    `${COL(2)}: não consegui ler a coleção, pulei: fetch failed`,
+    'ERRO: getaddrinfo EAI_AGAIN api.bambulab.com'
+  ]);
+  assert.strictEqual(w.callsOf('importLink').length, 0);
+  assert.strictEqual(w.callsOf('modelReferences').length, 0);
+  const state = /** @type {any} */ (tables.readState(w.db));
+  assert.strictEqual(state.situacao, 'erro');
+  assert.strictEqual(state.mensagem, 'getaddrinfo EAI_AGAIN api.bambulab.com');
+  assert.strictEqual(state.painel.colecoes.length, 2);
+});
+
+test('R-colecao: only reading the list is skipped — the database failing on the next step still ends the round in "erro"', async () => {
+  const w = setup({
+    colecoes: [COL(1), COL(2)],
+    remote: { [COL(1)]: { title: 'Exemplo 1', links: [M(1)] }, [COL(2)]: { title: 'Exemplo 2', links: [] } },
+    realCheckLinks: () => {
+      throw new Error('database is locked');
+    }
+  });
+  /** @type {any} */
+  let result;
+  await quietErrors(async () => {
+    result = await w.run();
+  });
+  assert.strictEqual(result.fim, 'erro');
+  assert.deepStrictEqual(
+    w.callsOf('listLinks').map((c) => c.arg),
+    [COL(1)]
+  );
+  assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).mensagem, 'database is locked');
 });
 
 (async () => {
