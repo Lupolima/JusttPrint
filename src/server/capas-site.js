@@ -33,6 +33,10 @@ const siteMedia = require('./site-media');
 const PAGE = 200;
 const GAP_MS = 1500;
 const SAMPLES = 10;
+/** A site cover's size, for the estimate (MakerWorld covers are large PNGs, a few MB each). */
+const AVG_COVER_BYTES = 6 * 1024 * 1024;
+/** Room left on the library's drive after the covers, or applying is refused. */
+const MARGIN_BYTES = 1024 * 1024 * 1024;
 
 /** What each count means (pt-BR: read by whoever runs it). */
 const LEGENDA = {
@@ -49,6 +53,8 @@ const LEGENDA = {
   registradaMasSumiu: 'a capa foi baixada antes, mas o arquivo saiu da pasta: não volta',
   falhouDownload: 'o site não entregou a capa (404, expirou, outro erro): fica para a próxima',
   falhouCapa: 'a foto foi salva, mas não deu para torná-la a capa',
+  capaMudouNoMeio: 'a capa da pasta mudou durante o download (escolhida à mão): fica, a foto só é acrescentada',
+  erro: 'erro ao ler a pasta ou os dados do site: pulada',
   puladoTemFotos: 'pulado: a pasta já tem fotos (pedido só as pastas sem nenhuma foto)'
 };
 const TO_DO = ['viraCapa', 'ganhaFotoCapaEscolhidaFica'];
@@ -188,7 +194,7 @@ function decide(folder, key, trashCache) {
   const fromSite = new Set(sources.map((s) => s.file_name.slice('image/'.length)));
   const first = media.image.find((file) => modelFolders.COVER_TYPES.has(path.extname(file.name).toLowerCase()));
   const picked = !media.cover || (fromSite.has(media.cover) && first && first.name === media.cover);
-  return { kind: picked ? 'viraCapa' : 'ganhaFotoCapaEscolhidaFica', item, site, empty: media.image.length === 0 };
+  return { kind: picked ? 'viraCapa' : 'ganhaFotoCapaEscolhidaFica', item, site, empty: media.image.length === 0, cover: media.cover };
 }
 
 /** The library id of a model file in the folder (for the samples), or null. */
@@ -198,10 +204,18 @@ function modelIdOf(folder) {
   return row ? row.id : null;
 }
 
+/** Free bytes on the drive of `dir`. */
+function freeBytes(dir) {
+  const stats = fs.statfsSync(dir);
+  return stats.bavail * stats.bsize;
+}
+
 /**
  * Count (dry run) or put the missing site covers. Answers { aplicar, soSemFotos, pastas, aFazer,
- * contagens, amostras, legenda, parado }.
- * @param {{ aplicar?: boolean, soSemFotos?: boolean, fetchImpl?: Function | null, resize?: Function | null, gapMs?: number, shouldStop?: () => boolean, onProgress?: (progress: { pastas: number, vistas: number, contagens: Record<string, number> }) => void }} [options]
+ * espacoEstimadoBytes, espacoLivreBytes, recusado, contagens, amostras, legenda, parado }.
+ * Applying is refused (`recusado`, nothing written) when a drive has less room than the estimate
+ * for its covers plus MARGIN_BYTES.
+ * @param {{ aplicar?: boolean, soSemFotos?: boolean, fetchImpl?: Function | null, resize?: Function | null, gapMs?: number, shouldStop?: () => boolean, onProgress?: (progress: { pastas: number, vistas: number, contagens: Record<string, number> }) => void, espacoLivre?: (dir: string) => number }} [options]
  */
 async function run({
   aplicar = false,
@@ -210,7 +224,8 @@ async function run({
   resize = null,
   gapMs = GAP_MS,
   shouldStop = () => false,
-  onProgress = () => {}
+  onProgress = () => {},
+  espacoLivre = freeBytes
 } = {}) {
   /** @type {Record<string, number>} */
   const contagens = {};
@@ -221,12 +236,24 @@ async function run({
     const list = (amostras[kind] = amostras[kind] || []);
     if (list.length < SAMPLES) list.push({ modelo: key, id: modelIdOf(folder), pasta: path.basename(folder), ...extra });
   };
+  const message = (error) => String((error && error.message) || error).slice(0, 200);
+  const trashCache = new Map();
+  /** The plan for a folder; an error in one folder is counted and the run goes on. */
+  const planFor = (folder, key) => {
+    try {
+      const plan = decide(folder, key, trashCache);
+      if (soSemFotos && TO_DO.includes(plan.kind) && !plan.empty) plan.kind = 'puladoTemFotos';
+      return plan;
+    } catch (error) {
+      return { kind: 'erro', erro: message(error) };
+    }
+  };
   const folders = await siteFolders(shouldStop);
   onProgress({ pastas: folders.size, vistas: 0, contagens: {} });
-  const trashCache = new Map();
-  const events = require('./events');
-  let changed = false;
-  let downloaded = false;
+
+  // First every folder's plan (reads only); the dry run ends here.
+  /** @type {{ folder: string, key: string }[]} */
+  const todo = [];
   let seen = 0;
   for (const [folder, key] of folders) {
     if (shouldStop()) break;
@@ -234,16 +261,65 @@ async function run({
       onProgress({ pastas: folders.size, vistas: seen, contagens: { ...contagens } });
       await breathe();
     }
-    const plan = decide(folder, key, trashCache);
-    if (soSemFotos && TO_DO.includes(plan.kind) && !plan.empty) plan.kind = 'puladoTemFotos';
-    if (!aplicar || !TO_DO.includes(plan.kind)) {
-      count(plan.kind, folder, key);
-      if (plan.kind === 'viraCapa' && plan.empty) count('viraCapaSemFotos', folder, key);
+    const plan = planFor(folder, key);
+    if (TO_DO.includes(plan.kind)) {
+      todo.push({ folder, key });
+      if (aplicar) continue;
+    }
+    count(plan.kind, folder, key, plan.kind === 'erro' ? { erro: plan.erro } : {});
+    if (plan.kind === 'viraCapa' && plan.empty) count('viraCapaSemFotos', folder, key);
+  }
+  const espacoEstimadoBytes = todo.length * AVG_COVER_BYTES;
+  // The room on each drive that gets covers.
+  /** @type {Map<number, { needed: number, free: number }>} */
+  const drives = new Map();
+  for (const { folder } of todo) {
+    try {
+      const dev = fs.statSync(folder).dev;
+      if (!drives.has(dev)) drives.set(dev, { needed: 0, free: espacoLivre(folder) });
+      /** @type {{ needed: number, free: number }} */ (drives.get(dev)).needed += AVG_COVER_BYTES;
+    } catch (_) {
+      /* gone meanwhile: counted when it comes */
+    }
+  }
+  const espacoLivreBytes = drives.size ? Math.min(...[...drives.values()].map((d) => d.free)) : null;
+  const short = [...drives.values()].find((d) => d.free < d.needed + MARGIN_BYTES);
+  const mb = (bytes) => `${Math.round(bytes / 1024 / 1024)} MB`;
+  const recusado =
+    aplicar && short
+      ? `Pouco espaço no disco da biblioteca: livres ${mb(short.free)}, as capas precisam de cerca de ${mb(short.needed)} mais ${mb(MARGIN_BYTES)} de folga. Nada foi gravado.`
+      : null;
+  const answer = () => ({
+    aplicar,
+    soSemFotos,
+    pastas: folders.size,
+    aFazer: aplicar ? TO_DO.reduce((sum, kind) => sum + (contagens[kind] || 0), 0) : todo.length,
+    espacoEstimadoBytes,
+    espacoLivreBytes,
+    recusado,
+    contagens,
+    amostras,
+    legenda: LEGENDA,
+    parado: shouldStop()
+  });
+  if (!aplicar || recusado) {
+    onProgress({ pastas: folders.size, vistas: seen, contagens: { ...contagens } });
+    return answer();
+  }
+
+  const events = require('./events');
+  let changed = false;
+  for (let i = 0; i < todo.length && !shouldStop(); i++) {
+    const { folder, key } = todo[i];
+    // One download at a time, spaced out (the site's picture servers).
+    if (i > 0) await pause(gapMs);
+    if (i % 20 === 0) onProgress({ pastas: folders.size, vistas: seen, contagens: { ...contagens } });
+    // Looked at again: the folder may have changed since.
+    const plan = planFor(folder, key);
+    if (!TO_DO.includes(plan.kind)) {
+      count(plan.kind, folder, key, plan.kind === 'erro' ? { erro: plan.erro } : {});
       continue;
     }
-    // One download at a time, spaced out (the site's picture servers).
-    if (downloaded) await pause(gapMs);
-    downloaded = true;
     let name;
     try {
       name = await modelFolders.saveFromSite(folder, plan.item.url, plan.item.name, {
@@ -253,7 +329,7 @@ async function run({
         kind: 'image'
       });
     } catch (error) {
-      count('falhouDownload', folder, key, { erro: String(error.message || error).slice(0, 200) });
+      count('falhouDownload', folder, key, { erro: message(error) });
       continue;
     }
     if (!name) {
@@ -262,23 +338,25 @@ async function run({
       continue;
     }
     changed = true;
-    if (plan.kind === 'viraCapa') {
+    // A cover chosen while the picture downloaded (it can take minutes) is never replaced.
+    let kind = plan.kind;
+    if (kind === 'viraCapa' && modelFolders.getMedia(folder).cover !== plan.cover) kind = 'capaMudouNoMeio';
+    if (kind === 'viraCapa') {
       try {
         await modelFolders.setCover(folder, name, { resize });
       } catch (error) {
-        count('falhouCapa', folder, key, { erro: String(error.message || error).slice(0, 200) });
+        count('falhouCapa', folder, key, { erro: message(error) });
         continue;
       }
       if (plan.empty) count('viraCapaSemFotos', folder, key);
     } else {
       events.broadcast('folder-changed', { path: folder });
     }
-    count(plan.kind, folder, key);
+    count(kind, folder, key);
   }
   if (changed) events.broadcast('refresh-grid');
   onProgress({ pastas: folders.size, vistas: seen, contagens: { ...contagens } });
-  const aFazer = TO_DO.reduce((sum, kind) => sum + (contagens[kind] || 0), 0);
-  return { aplicar, soSemFotos, pastas: folders.size, aFazer, contagens, amostras, legenda: LEGENDA, parado: shouldStop() };
+  return answer();
 }
 
 /** @typedef {{ estado: string, aplicar: boolean, soSemFotos: boolean, inicio: string, fim: string | null, resultado: any, erro: string | null, parar: boolean, progresso: any }} Job */
@@ -337,4 +415,4 @@ function stop() {
   return { parando: true };
 }
 
-module.exports = { LEGENDA, run, start, status, stop };
+module.exports = { AVG_COVER_BYTES, LEGENDA, MARGIN_BYTES, run, start, status, stop };

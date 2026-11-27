@@ -112,6 +112,18 @@ async function main() {
   // Saved before under another name (the name was taken) and another query string: no duplicate either.
   details('makerworld:13', { cover: `${MW}/13/c.jpg?w=300`, pictures: [] });
   const renamed = folder('Renamed', { key: 'makerworld:13', fromSite: { 'c (2).jpg': `${MW}/13/c.jpg?w=900` }, cover: 'c (2).jpg' });
+  // Its cover chosen by hand while the site's cover downloads (the fake fetch below does it): it stays.
+  details('makerworld:14', {
+    cover: `${MW}/14/cover.jpg`,
+    pictureFiles: [
+      { url: `${MW}/14/a.jpg`, name: 'a.jpg' },
+      { url: `${MW}/14/b.jpg`, name: 'b.jpg' }
+    ]
+  });
+  const changing = folder('Changing', { key: 'makerworld:14', fromSite: { 'a.jpg': `${MW}/14/a.jpg`, 'b.jpg': `${MW}/14/b.jpg` }, cover: 'a.jpg' });
+  // Details that cannot be read (a gallery that is not a list): counted, and the next ones go on.
+  details('makerworld:15', { cover: `${MW}/15/cover.jpg`, pictures: 'not a list' });
+  folder('Broken', { key: 'makerworld:15' });
   // The cover's URL does not answer any more (404): counted, and the next ones go on.
   details('makerworld:6', { cover: `${MW}/6/gone.jpg`, pictures: [] });
   const notFound = folder('NotFound', { key: 'makerworld:6' });
@@ -142,6 +154,8 @@ async function main() {
   const fetchImpl = async (url) => {
     fetched.push(url);
     starts.push(Date.now());
+    // Someone picks another cover for this folder while its download runs.
+    if (url === `${MW}/14/cover.jpg`) db.prepare('UPDATE model_folders SET cover = ? WHERE path = ?').run('b.jpg', changing);
     running++;
     most = Math.max(most, running);
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -152,7 +166,7 @@ async function main() {
     Object.defineProperty(response, 'url', { value: url });
     return response;
   };
-  const options = { fetchImpl, resize: async () => null, gapMs: 25 };
+  const options = { fetchImpl, resize: async () => null, gapMs: 25, espacoLivre: () => 1e12 };
 
   // --- Dry run (the default): nothing written, nothing downloaded ---
   const dbBefore = snapshotDb();
@@ -164,7 +178,8 @@ async function main() {
   assert.strictEqual(snapshotDisk(tmp), diskBefore, 'a dry run writes nothing to disk');
   const expected = {
     jaTem: 2,
-    viraCapa: 4, // Empty, Auto, NotFound (not known yet), ByHand
+    viraCapa: 5, // Empty, Auto, NotFound (not known yet), ByHand, Changing
+    erro: 1,
     viraCapaSemFotos: 3,
     ganhaFotoCapaEscolhidaFica: 2, // Manual, Own
     semCapaNoSite: 1,
@@ -174,8 +189,10 @@ async function main() {
     removidaPeloUsuario: 1
   };
   for (const [name, count] of Object.entries(expected)) assert.strictEqual(dry.contagens[name], count, `dry run: ${name}`);
-  assert.strictEqual(dry.aFazer, 6);
-  assert.strictEqual(dry.pastas, 13);
+  assert.strictEqual(dry.aFazer, 7);
+  assert.strictEqual(dry.pastas, 15);
+  assert.match(dry.amostras.erro[0].erro, /map/);
+  assert.strictEqual(dry.espacoEstimadoBytes, 7 * capas.AVG_COVER_BYTES, 'an estimate of the disk space');
   // Samples: the site's model and the folder's name, never a path.
   const sample = dry.amostras.viraCapa.find((s) => s.pasta === 'Empty');
   assert.ok(sample, 'Empty is in the sample');
@@ -187,11 +204,18 @@ async function main() {
   const onlyEmpty = await capas.run({ ...options, soSemFotos: true });
   assert.deepStrictEqual(fetched, []);
   assert.strictEqual(onlyEmpty.contagens.viraCapa, 3);
-  assert.strictEqual(onlyEmpty.contagens.puladoTemFotos, 3, 'folders with pictures are left out');
+  assert.strictEqual(onlyEmpty.contagens.puladoTemFotos, 4, 'folders with pictures are left out');
   assert.strictEqual(onlyEmpty.contagens.ganhaFotoCapaEscolhidaFica || 0, 0);
   assert.strictEqual(onlyEmpty.aFazer, 3);
   assert.strictEqual(onlyEmpty.soSemFotos, true);
   assert.strictEqual(snapshotDb(), dbBefore);
+
+  // --- Apply refused without the room for the covers (estimate + margin): nothing written ---
+  const refused = await capas.run({ ...options, aplicar: true, espacoLivre: () => 7 * capas.AVG_COVER_BYTES + capas.MARGIN_BYTES - 1 });
+  assert.match(refused.recusado, /espaço/);
+  assert.deepStrictEqual(fetched, []);
+  assert.strictEqual(snapshotDb(), dbBefore);
+  assert.strictEqual(snapshotDisk(tmp), diskBefore);
 
   // --- Apply ---
   const applied = await capas.run({ ...options, aplicar: true });
@@ -199,13 +223,16 @@ async function main() {
   const gaps = starts.slice(1).map((t, i) => t - starts[i]);
   assert.ok(Math.min(...gaps) >= 24, `a pause between downloads (${gaps.join(', ')} ms)`);
   assert.strictEqual(applied.contagens.viraCapa, 3);
+  assert.strictEqual(applied.contagens.capaMudouNoMeio, 1, 'a cover chosen during the download is counted');
+  assert.strictEqual(coverOf(changing), 'b.jpg', 'a cover chosen during the download stays');
+  assert.deepStrictEqual(images(changing), ['a.jpg', 'b.jpg', 'cover.jpg']);
   assert.strictEqual(applied.contagens.ganhaFotoCapaEscolhidaFica, 2);
   assert.strictEqual(applied.contagens.falhouDownload, 1, 'the 404 is counted');
   assert.match(applied.amostras.falhouDownload[0].erro, /404/);
   // Only the missing covers were downloaded, the same way as a download (with its host check).
   assert.deepStrictEqual(
     fetched.sort(),
-    [`${MW}/1/cover.jpg`, `${MW}/12/cover.jpg`, `${MW}/2/cover.jpg`, `${MW}/3/cover.jpg`, `${MW}/4/cover.jpg`, `${MW}/6/gone.jpg`].sort()
+    [`${MW}/1/cover.jpg`, `${MW}/12/cover.jpg`, `${MW}/14/cover.jpg`, `${MW}/2/cover.jpg`, `${MW}/3/cover.jpg`, `${MW}/4/cover.jpg`, `${MW}/6/gone.jpg`].sort()
   );
 
   const coverImage = `data:image/jpeg;base64,${PNG.toString('base64')}`;
@@ -241,7 +268,7 @@ async function main() {
   assert.strictEqual(again.contagens.falhouDownload, 1);
   assert.strictEqual(again.contagens.ganhaFotoCapaEscolhidaFica || 0, 0);
   assert.strictEqual(again.contagens.jaTem, 5);
-  assert.strictEqual(again.contagens.jaTemMasNaoECapa, 2, 'the added pictures are there, the chosen covers stay');
+  assert.strictEqual(again.contagens.jaTemMasNaoECapa, 3, 'the added pictures are there, the chosen covers stay');
   assert.deepStrictEqual(fetched, [`${MW}/6/gone.jpg`]);
   assert.strictEqual(snapshotDb(), dbAfter, 'the second run changes nothing');
   assert.strictEqual(snapshotDisk(lib), diskAfter);
@@ -255,7 +282,7 @@ async function main() {
   assert.strictEqual(done.estado, 'pronto');
   assert.strictEqual(done.resultado.aplicar, false);
   assert.strictEqual(done.resultado.contagens.jaTem, 5);
-  assert.strictEqual(done.progresso.pastas, 13, 'progress while it runs');
+  assert.strictEqual(done.progresso.pastas, 15, 'progress while it runs');
 
   // --- Over the API: admins only ---
   const actions = require('../src/server/api-actions');
