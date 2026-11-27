@@ -52,7 +52,8 @@ function urlName(url) {
  * it has a picture's extension (MakerWorld keeps the designer's names), else the URL's.
  */
 function mediaOf(details) {
-  const pictures = (details.pictureFiles && details.pictureFiles.length ? details.pictureFiles : (details.pictures || []).map((url) => ({ url, name: null })))
+  const gallery = details.pictureFiles && details.pictureFiles.length ? details.pictureFiles : (details.pictures || []).map((url) => ({ url, name: null }));
+  const pictures = [...siteCover(details, gallery), ...gallery]
     .slice(0, MAX_PICTURES)
     .map((p) => ({ url: p.url, name: p.name && modelFolders.kindOf(p.name) === 'image' ? p.name : urlName(p.url), kind: 'image' }));
   // Details kept by an older version have the Printables PDF only as pdfUrl.
@@ -62,6 +63,15 @@ function mediaOf(details) {
     return { url: a.url, name, kind: null };
   });
   return [...pictures, ...attachments];
+}
+
+/**
+ * The site's cover, first, when the gallery does not have it: it is the model's main picture,
+ * and some models come with a cover and an empty gallery (MakerWorld).
+ */
+function siteCover(details, gallery) {
+  const cover = details.cover;
+  return cover && !gallery.some((p) => p && sameImage(p.url, cover)) ? [{ url: cover, name: null }] : [];
 }
 
 /**
