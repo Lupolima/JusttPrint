@@ -13,6 +13,8 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const MAX_LISTED = 2000;
 let busy = false;
 let cancelled = false;
+/** A job the server sent while one was running: it starts when that one ends (the server waits for its reports). */
+let next: { mode: JobMode; jobId?: number; cancelled: boolean } | null = null;
 
 /** Make and save one model's thumbnail. Failures save '3d.png', so the model is tried again later. */
 async function generate(filePath: string, maxRenderBytes: number) {
@@ -27,11 +29,15 @@ async function generate(filePath: string, maxRenderBytes: number) {
   }
 }
 
-async function runJob(mode: JobMode) {
-  if (busy) return console.warn('[Server thumbnails] Ignoring job; worker already busy');
+async function runJob(mode: JobMode, jobId?: number, startCancelled = false) {
+  if (busy) {
+    next = { mode, jobId, cancelled: false };
+    return;
+  }
   busy = true;
-  cancelled = false;
-  const report = (progress: object) => callAction('report-server-thumbnail-progress', { mode, ...progress }).catch(() => {});
+  cancelled = startCancelled;
+  // The server's id for this job goes back with each report, so it can tell an earlier job's apart.
+  const report = (progress: object) => callAction('report-server-thumbnail-progress', { mode, jobId, ...progress }).catch(() => {});
   try {
     const models = await callAction<{ filePath?: string }[]>(mode === 'missing' ? 'get-models-without-thumbnails' : 'get-all-model-references');
     const paths = [...new Set((models || []).map((m) => m.filePath).filter((p): p is string => !!p))];
@@ -55,21 +61,25 @@ async function runJob(mode: JobMode) {
     // Generate Missing says which files it drew, so the server puts covers back only on their folders
     // (a long list is not sent: the server then does every folder).
     const drawn = mode === 'missing' && total <= MAX_LISTED ? { filePaths: paths } : {};
-    await callAction('report-server-thumbnail-complete', { cancelled, mode, count: total, ...drawn });
+    await callAction('report-server-thumbnail-complete', { cancelled, mode, jobId, count: total, ...drawn });
   } catch (error) {
     console.error('[Server thumbnails] Worker job failed:', error);
-    await callAction('report-server-thumbnail-error', { message: error instanceof Error ? error.message : String(error) }).catch(() => {});
+    await callAction('report-server-thumbnail-error', { jobId, message: error instanceof Error ? error.message : String(error) }).catch(() => {});
   } finally {
     busy = false;
     cancelled = false;
+    const queued = next;
+    next = null;
+    if (queued) void runJob(queued.mode, queued.jobId, queued.cancelled);
   }
 }
 
 if (new URLSearchParams(window.location.search).get('pv-thumbnail-worker') === '1') {
-  handlePageEvent('run-server-thumbnail-job', (payload?: { mode?: JobMode }) => {
-    runJob(payload?.mode === 'all' ? 'all' : 'missing');
+  handlePageEvent('run-server-thumbnail-job', (payload?: { mode?: JobMode; jobId?: number }) => {
+    runJob(payload?.mode === 'all' ? 'all' : 'missing', payload?.jobId);
   });
   handlePageEvent('cancel-server-thumbnail-job', () => {
     cancelled = true;
+    if (next) next.cancelled = true;
   });
 }
