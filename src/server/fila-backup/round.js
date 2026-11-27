@@ -563,7 +563,14 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
       say(
         `${n === 1 ? '1 coleção da lista não pôde ser lida' : `${n} coleções da lista não puderam ser lidas`}; as outras e os links da biblioteca estão com arquivo (${baixados} baixados nesta rodada)`
       );
-      setState('fim', '', { motivo: 'colecoes', mensagem: unreadable.map((u) => `${u.link}: ${u.erro}`).join('; ') });
+      // Kept short: it goes to estado.json and the state row; the page shows each error from the panel.
+      setState('fim', '', {
+        motivo: 'colecoes',
+        mensagem: unreadable
+          .map((u) => `${u.link}: ${u.erro}`)
+          .join('; ')
+          .slice(0, 2000)
+      });
     } else {
       say(`todas as coleções da lista e os links da biblioteca estão com arquivo (${baixados} baixados nesta rodada)`);
       setState('fim');
