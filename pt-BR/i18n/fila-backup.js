@@ -77,7 +77,7 @@
     }
   }
 
-  // O quadro da fila: { situacao, quando, inicio, colecoes: [{titulo, link, total, faltam, coberta_por?, organizados?}],
+  // O quadro da fila: { situacao, quando, inicio, colecoes: [{titulo, link, total, faltam, coberta_por?, organizados?, erro?}],
   // minhas: [{titulo, id, total, faltam, so_stl}] (as coleções do próprio JusttPrint),
   // links: {total, faltam, sem_colecao?} | null, baixados, ultimo: {link, nome, quando} | null, link }.
   // No modo 'modulo' o mesmo quadro vem em fila.painel (null enquanto a fila nunca rodou).
@@ -179,6 +179,13 @@
         return ['⏸️', 'Parou no limite diário de downloads da Bambu.' + volta('Tenta de novo')];
       case 'fim': {
         const stl = soStl(e).length;
+        // Coleções da lista que o MakerWorld não listou: a rodada pulou e seguiu; na tabela elas ficam em vermelho, com o motivo.
+        if (f.motivo === 'colecoes') {
+          const n = (e.colecoes || []).filter((c) => c.erro).length;
+          const quantas = n === 1 ? '1 coleção da lista não pôde ser lida' : `${n || 'algumas'} coleções da lista não puderam ser lidas`;
+          const stlTexto = stl ? ` ${stl === 1 ? '1 modelo só tem STL' : stl + ' modelos só têm STL'}: baixe à mão (lista abaixo).` : '';
+          return ['⚠️', `Terminou, mas ${quantas} (em vermelho abaixo, com o motivo); as outras foram conferidas.` + stlTexto + volta('Próxima conferência')];
+        }
         if (stl) return ['✅', `Tudo o que a fila consegue baixar foi baixado. ${stl === 1 ? '1 modelo só tem STL' : stl + ' modelos só têm STL'}: baixe à mão (lista abaixo).` + volta('Próxima conferência')];
         return ['✅', 'Tudo baixado.' + volta('Próxima conferência')];
       }
@@ -232,7 +239,7 @@
     // As suas coleções do JusttPrint primeiro (por nome, com link para a página delas); as coleções
     // da fila (as da lista de coleções) só quando nenhuma das suas já tem os mesmos modelos.
     // Linha que ainda não terminou fica vermelha (nome e número), para achar no meio da lista.
-    const classeLinha = (c) => (c.faltam ? { class: 'jp-fila__falta' } : {});
+    const classeLinha = (c) => (c.faltam || c.erro ? { class: 'jp-fila__falta' } : {});
     const linhas = (e.minhas || []).map((c) =>
       el('tr', classeLinha(c),
         el('td', {}, el('a', { href: '#/collections/' + encodeURIComponent(c.id), class: 'jp-link' }, c.titulo)),
@@ -242,7 +249,9 @@
     for (const c of (e.colecoes || []).filter((c) => !(e.minhas && c.coberta_por))) {
       linhas.push(el('tr', classeLinha(c),
         el('td', {}, el('a', { href: c.link, target: '_blank', rel: 'noopener', class: 'jp-link' }, c.titulo)),
-        el('td', { class: 'jp-fila__num' }, numero(c) + organizadosTexto(c))));
+        // erro: o site não listou a coleção nesta rodada. A mensagem vem do servidor em inglês e o quadro
+        // fica fora da tradução automática (data-no-i18n): traduzida aqui pelo dicionário da camada.
+        el('td', { class: 'jp-fila__num' }, c.erro ? el('span', { class: 'jp-fila__erro' }, p && window.JusttPrintI18n ? window.JusttPrintI18n.translate(c.erro) : c.erro) : numero(c) + organizadosTexto(c))));
     }
     // Só link e fora de qualquer coleção sua (sem a contagem nova: todos os só link, como antes).
     const semColecao = e.links && (e.minhas ? e.links.sem_colecao : e.links.faltam);
@@ -635,6 +644,7 @@
     + '#jp-fila-backup .jp-fila__tabela td{padding:3px 0;border-bottom:1px solid rgba(127,127,127,.15)}'
     + '#jp-fila-backup .jp-fila__num{text-align:right;white-space:nowrap;padding-left:12px}'
     + '#jp-fila-backup .jp-fila__falta td,#jp-fila-backup .jp-fila__falta a{color:#ff3b3b}'
+    + '#jp-fila-backup .jp-fila__erro{white-space:normal}#jp-fila-backup .jp-fila__tabela a{overflow-wrap:anywhere}'   // o motivo de uma coleção não lida e o link dela quebram linha no celular
     + '#jp-fila-backup .jp-fila__rodar{width:auto;display:inline-block;padding:6px 12px;border-radius:8px;border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer}'
     + '#jp-fila-backup .jp-fila__rodar:disabled{opacity:.55;cursor:default}'
     + '#jp-fila-backup .jp-fila__stl{margin:4px 0 8px;padding-left:20px}'
