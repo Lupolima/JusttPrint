@@ -55,6 +55,7 @@ const LEGENDA = {
   falhouCapa: 'a foto foi salva, mas não deu para torná-la a capa',
   capaMudouNoMeio: 'a capa da pasta mudou durante o download (escolhida à mão): fica, a foto só é acrescentada',
   erro: 'erro ao ler a pasta ou os dados do site: pulada',
+  semEspaco: 'o disco encheu neste download: a rodada parou aqui',
   puladoTemFotos: 'pulado: a pasta já tem fotos (pedido só as pastas sem nenhuma foto)'
 };
 const TO_DO = ['viraCapa', 'ganhaFotoCapaEscolhidaFica'];
@@ -105,41 +106,49 @@ async function siteFolders(shouldStop) {
   return found;
 }
 
-/** Paths in the Trash (freedesktop .trashinfo files) of the drive of `folder` and of the home trash, cached per trash. */
-function trashedPaths(folder, cache) {
+/**
+ * Every path in the Trash (freedesktop .trashinfo files) of the drives of these folders and of
+ * the home trash, read once, giving way to the server between pieces.
+ * @param {Iterable<string>} folders
+ * @returns {Promise<Set<string>>}
+ */
+async function trashedPaths(folders) {
   const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
-  const dirs = [path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'Trash', 'info')];
-  try {
-    dirs.push(path.join(require('./runtime')._internal.mountTop(folder), `.Trash-${uid}`, 'info'));
-  } catch (_) {
-    /* no drive top: the home trash only */
-  }
-  const all = new Set();
-  for (const dir of dirs) {
-    if (!cache.has(dir)) {
-      const paths = new Set();
-      let names = [];
-      try {
-        names = fs.readdirSync(dir).filter((name) => name.endsWith('.trashinfo'));
-      } catch (_) {
-        /* no trash there */
-      }
-      for (const name of names) {
-        try {
-          const line = fs
-            .readFileSync(path.join(dir, name), 'utf8')
-            .split('\n')
-            .find((l) => l.startsWith('Path='));
-          if (line) paths.add(decodeURI(line.slice(5).trim()));
-        } catch (_) {
-          /* unreadable: skipped */
-        }
-      }
-      cache.set(dir, paths);
+  const { mountTop } = require('./runtime')._internal;
+  const dirs = new Set([path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'Trash', 'info')]);
+  // Folders side by side share their drive: one look per parent folder.
+  const parents = new Set([...folders].map((folder) => path.dirname(folder)));
+  for (const parent of parents) {
+    try {
+      dirs.add(path.join(mountTop(parent), `.Trash-${uid}`, 'info'));
+    } catch (_) {
+      /* gone, or no drive top: the home trash only */
     }
-    for (const p of cache.get(dir)) all.add(p);
   }
-  return all;
+  /** @type {Set<string>} */
+  const paths = new Set();
+  let read = 0;
+  for (const dir of dirs) {
+    let names = [];
+    try {
+      names = fs.readdirSync(dir).filter((name) => name.endsWith('.trashinfo'));
+    } catch (_) {
+      /* no trash there */
+    }
+    for (const name of names) {
+      if (++read % PAGE === 0) await breathe();
+      try {
+        const line = fs
+          .readFileSync(path.join(dir, name), 'utf8')
+          .split('\n')
+          .find((l) => l.startsWith('Path='));
+        if (line) paths.add(decodeURI(line.slice(5).trim()));
+      } catch (_) {
+        /* unreadable: skipped */
+      }
+    }
+  }
+  return paths;
 }
 
 /**
@@ -156,9 +165,9 @@ function coverItem(details) {
  * What to do for one folder: { kind, item?, site?, empty? } (kind is a LEGENDA key).
  * @param {string} folder
  * @param {string} key
- * @param {Map<string, Set<string>>} trashCache
+ * @param {Set<string>} trashed paths in the Trash (trashedPaths)
  */
-function decide(folder, key, trashCache) {
+function decide(folder, key, trashed) {
   const db = database.db;
   if (!fs.existsSync(folder)) return { kind: 'pastaSumida' };
   const row = db.prepare('SELECT data FROM site_details WHERE key = ?').get(key);
@@ -184,7 +193,7 @@ function decide(folder, key, trashCache) {
     return { kind: names.has(name) ? isCover(name) : 'registradaMasSumiu' };
   }
   if (item.name && names.has(item.name)) return { kind: isCover(item.name) };
-  if (item.name && trashedPaths(folder, trashCache).has(path.join(folder, 'image', item.name))) return { kind: 'removidaPeloUsuario' };
+  if (item.name && trashed.has(path.join(folder, 'image', item.name))) return { kind: 'removidaPeloUsuario' };
 
   const site = key.split(':')[0];
   if (!siteMedia.allowedHost(site)(item.url)) return { kind: 'enderecoRecusado' };
@@ -202,6 +211,15 @@ function modelIdOf(folder) {
   const [from, to] = modelFolders.folderRange(folder);
   const row = database.db.prepare("SELECT id FROM models WHERE filePath >= ? AND filePath < ? AND filePath NOT LIKE '%::%' ORDER BY id LIMIT 1").get(from, to);
   return row ? row.id : null;
+}
+
+/** The hidden piece files of downloads (model-folders.js saveFromSite) in a folder's image/. */
+function pieceFiles(folder) {
+  try {
+    return new Set(fs.readdirSync(path.join(folder, 'image')).filter((name) => /^\.justtprint-[0-9a-f]+\.part$/.test(name)));
+  } catch (_) {
+    return new Set();
+  }
 }
 
 /** Free bytes on the drive of `dir`. */
@@ -237,11 +255,12 @@ async function run({
     if (list.length < SAMPLES) list.push({ modelo: key, id: modelIdOf(folder), pasta: path.basename(folder), ...extra });
   };
   const message = (error) => String((error && error.message) || error).slice(0, 200);
-  const trashCache = new Map();
+  /** @type {Set<string>} */
+  let trashed = new Set();
   /** The plan for a folder; an error in one folder is counted and the run goes on. */
   const planFor = (folder, key) => {
     try {
-      const plan = decide(folder, key, trashCache);
+      const plan = decide(folder, key, trashed);
       if (soSemFotos && TO_DO.includes(plan.kind) && !plan.empty) plan.kind = 'puladoTemFotos';
       return plan;
     } catch (error) {
@@ -250,6 +269,7 @@ async function run({
   };
   const folders = await siteFolders(shouldStop);
   onProgress({ pastas: folders.size, vistas: 0, contagens: {} });
+  trashed = await trashedPaths(folders.keys());
 
   // First every folder's plan (reads only); the dry run ends here.
   /** @type {{ folder: string, key: string }[]} */
@@ -289,6 +309,8 @@ async function run({
     aplicar && short
       ? `Pouco espaço no disco da biblioteca: livres ${mb(short.free)}, as capas precisam de cerca de ${mb(short.needed)} mais ${mb(MARGIN_BYTES)} de folga. Nada foi gravado.`
       : null;
+  /** @type {string | null} Why applying stopped before the end (a full drive). */
+  let motivo = null;
   const answer = () => ({
     aplicar,
     soSemFotos,
@@ -300,7 +322,8 @@ async function run({
     contagens,
     amostras,
     legenda: LEGENDA,
-    parado: shouldStop()
+    parado: !!motivo || shouldStop(),
+    motivo
   });
   if (!aplicar || recusado) {
     onProgress({ pastas: folders.size, vistas: seen, contagens: { ...contagens } });
@@ -320,6 +343,7 @@ async function run({
       count(plan.kind, folder, key, plan.kind === 'erro' ? { erro: plan.erro } : {});
       continue;
     }
+    const pieces = pieceFiles(folder);
     let name;
     try {
       name = await modelFolders.saveFromSite(folder, plan.item.url, plan.item.name, {
@@ -329,6 +353,14 @@ async function run({
         kind: 'image'
       });
     } catch (error) {
+      if (error && (error.code === 'ENOSPC' || /ENOSPC/.test(String(error.message)))) {
+        // The drive is full (something else may be writing too): the piece file this try left
+        // goes, and no other folder is tried.
+        for (const piece of pieceFiles(folder)) if (!pieces.has(piece)) fs.rmSync(path.join(folder, 'image', piece), { force: true });
+        count('semEspaco', folder, key, { erro: message(error) });
+        motivo = 'O disco da biblioteca encheu durante um download: a rodada parou. Libere espaço e rode de novo.';
+        break;
+      }
       count('falhouDownload', folder, key, { erro: message(error) });
       continue;
     }
@@ -338,6 +370,9 @@ async function run({
       continue;
     }
     changed = true;
+    // Known gap: when setCover fails (falhouCapa) or the server stops right here, the picture is
+    // saved and its download recorded, so later runs count the folder as jaTemMasNaoECapa and
+    // never make it the cover.
     // A cover chosen while the picture downloaded (it can take minutes) is never replaced.
     let kind = plan.kind;
     if (kind === 'viraCapa' && modelFolders.getMedia(folder).cover !== plan.cover) kind = 'capaMudouNoMeio';

@@ -217,12 +217,45 @@ async function main() {
   assert.strictEqual(snapshotDb(), dbBefore);
   assert.strictEqual(snapshotDisk(tmp), diskBefore);
 
-  // --- Apply ---
+  // --- The drive fills up during a download: the run stops there, the piece file goes ---
+  const writeFileSync = fs.writeFileSync;
+  fs.writeFileSync = (file, data, ...rest) => {
+    if (String(file).endsWith('.part')) {
+      writeFileSync(file, Buffer.from(data).subarray(0, 10), ...rest);
+      throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    }
+    return writeFileSync(file, data, ...rest);
+  };
+  let full;
+  try {
+    full = await capas.run({ ...options, aplicar: true });
+  } finally {
+    fs.writeFileSync = writeFileSync;
+  }
+  assert.strictEqual(fetched.length, 1, 'stops at the first full drive');
+  assert.strictEqual(full.parado, true);
+  assert.match(full.motivo, /espaço/);
+  assert.strictEqual(full.contagens.semEspaco, 1);
+  assert.strictEqual(snapshotDisk(tmp), diskBefore, 'no piece file left behind');
+  assert.strictEqual(snapshotDb(), dbBefore);
+  fetched.length = 0;
+  starts.length = 0;
+
+  // --- Asked to stop after the first download: that folder is done, no other one starts ---
+  const stopped = await capas.run({ ...options, aplicar: true, shouldStop: () => fetched.length >= 1 });
+  assert.strictEqual(fetched.length, 1);
+  assert.strictEqual(stopped.parado, true);
+  assert.strictEqual(stopped.contagens.viraCapa, 1);
+  assert.strictEqual(coverOf(empty), 'cover.jpg', 'the folder in progress is finished');
+  assert.deepStrictEqual(images(empty), ['cover.jpg']);
+  assert.deepStrictEqual(images(auto), ['a.jpg', 'b.jpg'], 'the next folder is not started');
+
+  // --- Apply (the rest) ---
   const applied = await capas.run({ ...options, aplicar: true });
   assert.strictEqual(most, 1, 'one download at a time');
   const gaps = starts.slice(1).map((t, i) => t - starts[i]);
   assert.ok(Math.min(...gaps) >= 24, `a pause between downloads (${gaps.join(', ')} ms)`);
-  assert.strictEqual(applied.contagens.viraCapa, 3);
+  assert.strictEqual(applied.contagens.viraCapa, 2);
   assert.strictEqual(applied.contagens.capaMudouNoMeio, 1, 'a cover chosen during the download is counted');
   assert.strictEqual(coverOf(changing), 'b.jpg', 'a cover chosen during the download stays');
   assert.deepStrictEqual(images(changing), ['a.jpg', 'b.jpg', 'cover.jpg']);
