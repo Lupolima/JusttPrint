@@ -95,6 +95,13 @@ async function main() {
   recycle.state.checkedAt = 0;
   recycle.onProgress(worker, 6);
   assert.strictEqual(recycle.onJobEnd(worker, 6), false, 'unknown memory (not Linux): nothing');
+  // Stopped for memory, but the person cancelled it too: Chromium restarts, the job does not go on.
+  calls.length = 0;
+  mb = 1200;
+  recycle.state.checkedAt = 0;
+  recycle.onProgress(worker, 7);
+  assert.strictEqual(recycle.onJobEnd(worker, 7, true), true);
+  assert.deepStrictEqual(calls, ['stop', 'restart'], 'a cancelled job is not run again');
   console.warn = silence;
 
   // --- In the server's thumbnail job (ipc/thumbnails.js) ---

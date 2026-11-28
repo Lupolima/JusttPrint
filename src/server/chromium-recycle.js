@@ -97,16 +97,19 @@ function onProgress(worker, jobId) {
 /**
  * Job `jobId` ended (finished, cancelled or failed). Starts Chromium again when the job was
  * stopped for memory or Chromium holds more than the limit; `resume` marks the rest of a stopped
- * job to run when the worker is back. Answers true when Chromium is being restarted.
+ * job to run when the worker is back, unless the person cancelled it meanwhile. Answers true when
+ * Chromium is being restarted.
  * @param {{ memoryMb: () => number | null, restart: () => void, resume: () => void, limitMb?: number }} worker
  * @param {number} jobId
+ * @param {boolean} [cancelled] the person asked to cancel the job: it is not run again
  */
-function onJobEnd(worker, jobId) {
+function onJobEnd(worker, jobId, cancelled = false) {
   const stopped = state.stoppingJob !== null && state.stoppingJob === jobId;
   state.stoppingJob = null;
   if (!stopped && !overLimit(worker.memoryMb, worker.limitMb)) return false;
-  if (stopped) worker.resume();
-  console.warn(`[Thumbnail worker] Starting Chromium again to give its memory back${stopped ? '; the thumbnail job goes on when it is back' : ''}`);
+  const goesOn = stopped && !cancelled;
+  if (goesOn) worker.resume();
+  console.warn(`[Thumbnail worker] Starting Chromium again to give its memory back${goesOn ? '; the thumbnail job goes on when it is back' : ''}`);
   worker.restart();
   return true;
 }

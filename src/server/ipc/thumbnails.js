@@ -155,6 +155,8 @@ ipcMain.handle('report-server-thumbnail-complete', async (_event, result) => {
   startedByPerson = false;
   // The mode the server started the job with, not what the page says.
   const jobMode = serverThumbnailJob.mode;
+  // A job the person cancelled is not run again after a restart for memory.
+  const cancelled = serverThumbnailJob.cancelRequested;
   serverThumbnailJob = { status: 'idle', mode: null, cancelRequested: false };
   // A model folder's chosen cover stays the picture the library shows: for the folders of the
   // files this job drew when it says which they were, else for every folder (Regenerate All).
@@ -167,7 +169,7 @@ ipcMain.handle('report-server-thumbnail-complete', async (_event, result) => {
   }
   broadcastThumbnailJobEvent('thumbnail-job-complete', result || {});
   events.broadcast('refresh-grid');
-  chromiumRecycle.onJobEnd(recycleWorker, info.jobId);
+  chromiumRecycle.onJobEnd(recycleWorker, info.jobId, cancelled);
   startWantedJob();
   return true;
 });
@@ -176,12 +178,13 @@ ipcMain.handle('report-server-thumbnail-error', async (_event, errorInfo) => {
   if (!jobWatch.isCurrent(errorInfo)) return true;
   jobWatch.end();
   console.error('[Server thumbnails] Job failed:', (errorInfo && errorInfo.message) || 'unknown error');
+  const cancelled = serverThumbnailJob.cancelRequested;
   serverThumbnailJob = { status: 'idle', mode: null, cancelRequested: false };
   startedByPerson = false;
   const message = (errorInfo && (errorInfo.message || errorInfo.error)) || String(errorInfo || 'Thumbnail job failed');
   require('../notifications').notify({ level: 'error', title: 'Thumbnails stopped with an error', body: message, minRole: 'editor' });
   broadcastThumbnailJobEvent('thumbnail-job-error', { error: message });
-  chromiumRecycle.onJobEnd(recycleWorker, errorInfo && errorInfo.jobId);
+  chromiumRecycle.onJobEnd(recycleWorker, errorInfo && errorInfo.jobId, cancelled);
   startWantedJob();
   return true;
 });
