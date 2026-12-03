@@ -2638,7 +2638,7 @@
     'Getting…': 'Buscando…',
     'Get Their Models': 'Buscar os modelos',
     'Not a model link, left out: {0}{1}.': 'Não é link de modelo, ficou de fora: {0}{1}.',
-    'Up to 200 links at a time: {0} left out.': 'Até 1000 links por vez: {0} ficaram de fora.', // o fork sobe o limite do autor (200) para 1000
+    'Up to {0} links at a time: {1} left out.': 'Até {0} links por vez: {1} ficaram de fora.', // o número é o limite do servidor (o fork usa 1000)
     'Downloaded {0} into {1}.': '{0} baixado(s) em {1}.',
     '{#0} files': '{0} arquivos',
     'Every chosen file was already in {0}.': 'Todos os arquivos escolhidos já estavam em {0}.',

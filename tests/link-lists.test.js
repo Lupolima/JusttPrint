@@ -85,7 +85,7 @@ async function main() {
   assert.deepStrictEqual(collection.links, ['https://makerworld.com/en/models/1', 'https://makerworld.com/en/models/2']);
   assert.strictEqual(collection.title, 'Collection "Parametric" by SemiAmateur');
   const big = await listModelLinks('https://makerworld.com/en/collections/12-big', { fetchImpl: world });
-  assert.strictEqual(big.links.length, 346, 'a collection of 346 models comes whole (up to 600 links)');
+  assert.strictEqual(big.links.length, 346, 'a collection of 346 models comes whole (up to 1000 links)');
   assert.strictEqual(new Set(big.links).size, 346);
   await assert.rejects(listModelLinks('https://makerworld.com/en/collections/10', { fetchImpl: world }), /no models in this collection/);
   await assert.rejects(listModelLinks('https://makerworld.com/en/collections/11', { fetchImpl: world }), /has no collection 11/);
