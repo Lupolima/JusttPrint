@@ -181,13 +181,20 @@ function inLanguage(details, language) {
   return next;
 }
 
+/**
+ * `options.updateLibrary: false` reads the details without touching the library: no site tags and no
+ * Portuguese titles are given to the models. Both look the model up with a scan of the whole models
+ * table, and the backup queue reads the details of every model of its collections each round, so
+ * those scans per model would keep the server busy for most of the round.
+ */
 async function getDetails(url, options = {}) {
+  const { updateLibrary = true } = options;
   const result = await fetchDetails(url, options);
   if (result) {
     const key = linkKey(parseModelLink(url));
     if (result.details) result.details = inLanguage(applyEdits(result.details, editsFor(key)), options.language);
     result.downloads = downloadsFor(key);
-    if (result.details) {
+    if (result.details && updateLibrary) {
       try {
         giveSiteTags(key, /** @type {any} */ (parseModelLink(url)), result.details);
       } catch (error) {

@@ -40,7 +40,7 @@ module.exports = {
   checkLinks: (text) => checkLinks(database.db, text),
   // any folder name asks for the download; the files always go to the Upload folder
   importLink: (url) => callHandler('import-model-link', url, { downloadFolder: 'queue' }),
-  siteDetails: (url) => siteDetails.getDetails(url, {}),
+  siteDetails: (url) => siteDetails.getDetails(url, { updateLibrary: false }),
   /** A failure comes back as text, for the round to read the robot check or the daily limit in it. */
   downloadProfiles: async (url) => {
     try {

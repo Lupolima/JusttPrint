@@ -171,6 +171,34 @@ test('resetCaptchaPause forgets the pause after a robot check', () => {
   assert.strictEqual(asked, 1);
 });
 
+test('siteDetails reads the details without scanning the library for tags and Portuguese titles', async () => {
+  const translate = require('../translate');
+  const key = 'makerworld:900001';
+  const details = { id: '900001', tags: [{ english: 'Vase' }], titlePortuguese: 'Vaso', translation: { mode: translate.orderKey(translate.currentOrder()) } };
+  siteDetails
+    .siteFilesTable()
+    .prepare('INSERT OR REPLACE INTO site_details (key, data, fetched_at) VALUES (?, ?, ?)')
+    .run(key, JSON.stringify(details), new Date().toISOString());
+  const db = database.db;
+  const real = db.prepare;
+  /** @type {string[]} */
+  const scans = [];
+  // the two library scans look the model up by a LIKE on its link
+  db.prepare = (sql) => {
+    if (/models WHERE .*LIKE/.test(sql)) scans.push(sql);
+    return real.call(db, sql);
+  };
+  try {
+    const read = await actions.siteDetails(LINK);
+    assert.strictEqual(/** @type {any} */ (read).details.tags[0].english, 'Vase');
+    assert.deepStrictEqual(scans, [], 'the queue read scanned the library');
+    await siteDetails.getDetails(LINK, {});
+    assert.ok(scans.length >= 2, 'the default read still gives tags and Portuguese titles');
+  } finally {
+    db.prepare = real;
+  }
+});
+
 (async () => {
   assert.ok(initializeDatabase(), 'the test database did not open');
   for (const { name, fn } of tests) {
