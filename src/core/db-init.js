@@ -779,7 +779,7 @@ function backupBeforeVersion10() {
 
 /**
  * A full integrity check reads the whole database file on the server's own thread, and the server
- * answers nothing while it runs: many minutes on a large library (quick_check takes
+ * answers nothing while it runs: 13 minutes on a 20 GB library on a Raspberry Pi (quick_check takes
  * as long, it reads every page too). So it is not run at every start, only on the start after the server stopped on a "database
  * is damaged" error, marked by this file next to the database.
  */
