@@ -1303,7 +1303,7 @@ test("R-organizar: with the real collections — the user's own organization is 
   });
   w.db.exec(`CREATE TABLE models (id INTEGER PRIMARY KEY AUTOINCREMENT, filePath TEXT UNIQUE, fileName TEXT, designer TEXT, license TEXT, source TEXT,
     size INTEGER, notes TEXT, print_status TEXT, print_count INTEGER, last_printed_at TEXT, printed INTEGER, rating INTEGER, favorite INTEGER,
-    bundleKey TEXT, bundleLabel TEXT, bundleKind TEXT, dateAdded TEXT);
+    bundleKey TEXT, bundleLabel TEXT, bundleKind TEXT, dateAdded TEXT, title TEXT);
     CREATE TABLE model_tags (model_id INTEGER, tag_id INTEGER, PRIMARY KEY (model_id, tag_id));`);
   sync();
   const minha = collections.createCollection(w.db, { name: 'Minha coleção' });
@@ -1360,7 +1360,7 @@ test('R-organizar: the path is the one the download answered — not looked up a
   });
   w.db.exec(`CREATE TABLE models (id INTEGER PRIMARY KEY AUTOINCREMENT, filePath TEXT UNIQUE, fileName TEXT, designer TEXT, license TEXT, source TEXT,
     size INTEGER, notes TEXT, print_status TEXT, print_count INTEGER, last_printed_at TEXT, printed INTEGER, rating INTEGER, favorite INTEGER,
-    bundleKey TEXT, bundleLabel TEXT, bundleKind TEXT, dateAdded TEXT);
+    bundleKey TEXT, bundleLabel TEXT, bundleKind TEXT, dateAdded TEXT, title TEXT);
     CREATE TABLE model_tags (model_id INTEGER, tag_id INTEGER, PRIMARY KEY (model_id, tag_id));`);
   // an older file whose source was typed by hand as the link, in no collection; and the link-only model
   w.db.prepare('INSERT INTO models (filePath, fileName, source) VALUES (?, ?, ?)').run('/biblioteca/antigo.3mf', 'antigo.3mf', M(1));
