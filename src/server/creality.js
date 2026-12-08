@@ -129,7 +129,9 @@ async function fileUrl(link, file, fetchImpl) {
   if (!found) throw new Error('Creality Cloud has no model with this name');
   const result = await api('/api/cxy/v3/model/memberDownload', { modelId: found.group.id, trailType: 1, fileIds: [String(file.id)] }, fetchImpl, auth);
   const urls = Array.isArray(result.downloadUrls) ? result.downloadUrls : [];
-  const one = urls.find((u) => u && String(u.fileId) === String(file.id)) || urls[0];
+  // Only the link for this file (one file is asked; a lone link that names no file is that one):
+  // another file's content would be saved under this file's name.
+  const one = urls.find((u) => u && String(u.fileId) === String(file.id)) || (urls.length === 1 && urls[0] && urls[0].fileId == null ? urls[0] : null);
   if (!one || !one.url) throw new Error(`Creality Cloud gave no download link for ${file.name}`);
   return String(one.url);
 }

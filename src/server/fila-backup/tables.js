@@ -207,6 +207,18 @@ function addSoStl(db, link, quandoMs) {
 }
 
 /**
+ * Adds a link to the ignored list (the page shows it and can take it out). One already there is kept as it is.
+ * @param {import('better-sqlite3').Database} db
+ * @param {string} link
+ * @param {string} comentario
+ * @returns {void}
+ */
+function addIgnored(db, link, comentario) {
+  ensureTables(db);
+  db.prepare('INSERT OR IGNORE INTO jp_fila_ignorar (link, comentario) VALUES (?, ?)').run(link, comentario);
+}
+
+/**
  * @param {import('better-sqlite3').Database} db
  * @returns {Record<string, number>} account name → seconds since the epoch of the last time the queue used it
  */
@@ -318,4 +330,17 @@ function writeState(db, partial) {
   );
 }
 
-module.exports = { ensureTables, readConfig, saveConfig, setRunTimes, readLists, saveLists, addSoStl, readAccountUse, noteAccountUse, readState, writeState };
+module.exports = {
+  ensureTables,
+  readConfig,
+  saveConfig,
+  setRunTimes,
+  readLists,
+  saveLists,
+  addSoStl,
+  addIgnored,
+  readAccountUse,
+  noteAccountUse,
+  readState,
+  writeState
+};

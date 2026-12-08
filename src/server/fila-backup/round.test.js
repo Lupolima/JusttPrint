@@ -98,7 +98,7 @@ function fakeClock(start) {
  * opts: colecoes (queue list), ignorar, soStl, use ({ account: seconds }), fuso, accounts,
  * library ({ link: filePath }, `url::` = link only), remote ({ collection url: { title, links } | Error }),
  * libCollections ([{ id, name, smart, models: [{ filePath, source }] }]), details ({ link: [downloaded, profiles] }),
- * imports / completes ({ link: [answer, …] } in order; 'hang' never answers; an Error is thrown),
+ * imports / completes ({ link: [answer, …] } in order; 'hang' never answers; an Error is thrown; `keepsLink` leaves the model link-only),
  * during (called inside importLink), realCheckLinks (answers checkLinks instead of the library map), organizar (the setting on), place (answers placeInCollection;
  * by default "all added").
  * @param {any} [opts]
@@ -167,6 +167,8 @@ function setup(opts = {}) {
       if (answer instanceof Error) throw answer;
       const result = answer || { status: 'downloaded', saved: [`${number(url)}.3mf`], name: `Modelo ${number(url)}` };
       if (result.status !== 'downloaded') return result;
+      // `keepsLink`: files still missing, the link-only model stays (as site-files.js does for Creality Cloud)
+      if (result.keepsLink) return result;
       const filePath = `/biblioteca/${number(url)}/${number(url)}.3mf`;
       library.set(url, filePath);
       // the main file, as link-import.js answers (an answer may give its own, or none)
@@ -1636,6 +1638,70 @@ test('R-creality: another answer (a paid model) is logged and the next Creality 
     w.callsOf('importLink').map((c) => c.arg),
     [CR(1), CR(2)]
   );
+});
+
+test('R-creality: a model left with files missing ("try later") stays link-only and is tried again in the next round', async () => {
+  const partial = {
+    status: 'downloaded',
+    saved: ['parte-1.3mf'],
+    keepsLink: true,
+    warning: 'Creality Cloud did not give this file now (it limits downloads); try again later. Not downloaded yet: parte-2.3mf; add the link again to add them'
+  };
+  const w = setup({ creality: true, library: { [CR(1)]: 'url::' + CR(1), [CR(2)]: 'url::' + CR(2) }, imports: { [CR(1)]: [partial] } });
+  assert.strictEqual((await w.run()).fim, 'fim');
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => c.arg),
+    [CR(1)],
+    '"try later": the other Creality models wait for the next round'
+  );
+  assert.strictEqual(w.library.get(CR(1)), 'url::' + CR(1));
+  assert.strictEqual((await w.run()).fim, 'fim');
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => c.arg),
+    [CR(1), CR(1), CR(2)],
+    'the next round asks for it again (the download keeps its folder and skips the files it has)'
+  );
+});
+
+test('R-creality: a Creality answer never switches or stops MakerWorld accounts, nor puts the link in the STL-only list', async () => {
+  for (const warning of [
+    'Not downloaded: you reached the daily download limit. The online model stays.',
+    'Not downloaded: sign in to MakerWorld to download. The online model stays.',
+    'Not downloaded: your MakerWorld sign-in has expired. The online model stays.',
+    'Not downloaded: the site asked if you are not a robot. The online model stays.',
+    'Not downloaded: this model has no print profile. The online model stays.'
+  ]) {
+    const w = setup({
+      creality: true,
+      accounts: ACCOUNTS.slice(0, 2),
+      library: { [CR(1)]: 'url::' + CR(1), [CR(2)]: 'url::' + CR(2) },
+      imports: { [CR(1)]: [{ status: 'exists', warning }] }
+    });
+    const result = await w.run();
+    assert.strictEqual(result.fim, 'fim', warning);
+    assert.deepStrictEqual(
+      w.callsOf('importLink').map((c) => c.arg),
+      [CR(1), CR(2)],
+      warning
+    );
+    assert.strictEqual(w.callsOf('activate').length, 0, warning);
+    assert.deepStrictEqual(tables.readLists(w.db).soStl, [], warning);
+  }
+});
+
+test('R-creality: a paid model goes into the ignored list, so later rounds do not try it (nor wait for it)', async () => {
+  const paid = 'Not downloaded: This Creality Cloud model is paid: buy it and download it on Creality Cloud. The online model stays.';
+  const w = setup({
+    creality: true,
+    library: { [CR(1)]: 'url::' + CR(1), [CR(2)]: 'url::' + CR(2) },
+    imports: { [CR(1)]: [{ status: 'exists', warning: paid }] }
+  });
+  await w.run();
+  assert.deepStrictEqual(tables.readLists(w.db).ignorar, [{ link: CR(1), comentario: 'pago no Creality Cloud' }]);
+  assert.ok(w.texts().includes(`Creality Cloud: ${CR(1)} é pago; anotado na lista de links ignorados`), w.texts().join('\n'));
+  const before = w.callsOf('importLink').length;
+  await w.run();
+  assert.strictEqual(w.callsOf('importLink').length, before, 'the next round skips it');
 });
 
 (async () => {

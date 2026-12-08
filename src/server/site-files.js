@@ -332,7 +332,8 @@ async function downloadFiles({ url, folder, fileIds = null }, { fetchImpl = http
   const modelNames = saved.filter((name) => !modelFolders.kindOf(name));
   /** @type {string | null} */
   const mainName = modelNames.length && !reused ? siteDetails.mainFileName(target, modelNames) : null;
-  const finished = await siteDetails.finishFolder(target, details, link, mainName, ctx);
+  // Creality Cloud with files missing: its online model stays, so the backup queue downloads the rest later.
+  const finished = await siteDetails.finishFolder(target, details, link, mainName, ctx, link.site === 'creality' && missing.length > 0);
   // The model's pictures, PDFs and videos from its page.
   const site = await siteDetails.getDetails(link.url, { fetchImpl }).catch(() => null);
   const extraPictures = link.site === 'thingiverse' && token() ? await require('./site-media').thingiversePictures(link.id, fetchImpl) : [];

@@ -28,6 +28,8 @@ const SIGN_IN = 'sign in to MakerWorld';
 const NO_PROFILE = 'no print profile';
 /** What importLink says when Creality Cloud's sign-in is missing or expired, or it asks to wait (creality.js). */
 const CREALITY_STOP = ['Sign in to Creality Cloud', 'Creality Cloud sign-in expired', 'it limits downloads'];
+/** What importLink says for a paid Creality Cloud model (creality.js checkDownload). */
+const CREALITY_PAID = 'Creality Cloud model is paid';
 
 /**
  * @typedef {{
@@ -334,10 +336,11 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
         painel.ultimo = { link, nome: saved[0], quando: seconds() };
         setState('baixando');
         say(`baixado ${link} → ${saved.join(', ')}`);
-      } else if (STOP.some((text) => aviso.includes(text)) || isLoginText(aviso)) {
+      } else if (modelNumber(link) && (STOP.some((text) => aviso.includes(text)) || isLoginText(aviso))) {
         await stopOrSwitch(aviso, link, isLoginText(aviso));
         continue; // the same model, on the new account, right away
-      } else if (aviso.includes(NO_PROFILE)) {
+      } else if (modelNumber(link) && aviso.includes(NO_PROFILE)) {
+        // (MakerWorld's answers only: a Creality Cloud model never switches its accounts nor is STL-only)
         // Deviation (V7): the list lives in the database now, not in a file
         say(`só STL (baixar à mão no navegador; anotado na lista Só STL): ${link}`);
         tables.addSoStl(db, link, clock.now());
@@ -574,6 +577,11 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
     for (const link of online) await downloadLink(link, linksLine);
     for (const link of creality) {
       const aviso = String((await downloadLink(link, linksLine)).warning || '');
+      // A paid model is bought on the site: into the ignored list, so the next rounds do not try it again.
+      if (aviso.includes(CREALITY_PAID)) {
+        tables.addIgnored(db, link, 'pago no Creality Cloud');
+        say(`Creality Cloud: ${link} é pago; anotado na lista de links ignorados`);
+      }
       // Without a valid sign-in, or when Creality asks to wait, the next ones would get the same answer.
       if (CREALITY_STOP.some((text) => aviso.includes(text))) {
         say(`Creality Cloud: parei os modelos do Creality nesta rodada: ${aviso.slice(0, 150)}`);

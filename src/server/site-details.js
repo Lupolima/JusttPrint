@@ -638,7 +638,7 @@ function makeModelFolder(parent, details) {
  * as empty, and tags the scan gave are kept), and fold the online model into them. `mainName` is
  * the main file's name (the 3MF). Answers { inLibrary, mainFile }.
  */
-async function finishFolder(target, details, link, mainName, ctx) {
+async function finishFolder(target, details, link, mainName, ctx, keepOnline = false) {
   const { rootFor } = require('./uploads');
   const { isInsideOrSame } = require('./server-paths');
   const { scanUploadedFolder } = require('./stl-home');
@@ -664,7 +664,8 @@ async function finishFolder(target, details, link, mainName, ctx) {
   const named = mainName ? path.join(target, mainName) : null;
   const mainFile = (named && inLibrary.includes(named) && named) || inLibrary.find((p) => /\.3mf$/i.test(p)) || inLibrary[0] || null;
   const online = require('./link-import').knownModels(database.db).get(linkKey(link));
-  if (online && String(online.filePath).startsWith('url::') && inLibrary.length) {
+  // `keepOnline`: files are still missing; the online model keeps the link for the backup queue to try again.
+  if (online && String(online.filePath).startsWith('url::') && inLibrary.length && !keepOnline) {
     require('../core/merge-online-model').mergeOnlineModel(database.db, online.filePath, inLibrary, mainFile);
   }
   // One model in the library: the other files are its parts (listed on its page, model-parts.js).

@@ -128,7 +128,7 @@ async function main() {
 
   const calls = [];
   let group = GROUP;
-  /** What the download API answers next: 'ok', 'expired', 'later' or 'elsewhere'. */
+  /** What the download API answers next: 'ok', 'expired', 'later', 'expired-files' (only the model's files), 'other-file' (a link for another file), 'no-file-id' (one link naming no file) or 'elsewhere'. */
   let downloads = 'ok';
   const json = (value) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
   const web = async (url, options = {}) => {
@@ -158,6 +158,19 @@ async function main() {
       if (options.headers.__CXY_TOKEN_ !== 'T'.repeat(64) || options.headers.__CXY_UID_ !== '4242') return json({ code: 4, msg: 'Invalid Token' });
       if (downloads === 'expired') return json({ code: 4, msg: 'Invalid Token' });
       if (downloads === 'later' && u.pathname.endsWith('memberDownload')) return json({ code: 1000045, msg: '' });
+      if (downloads === 'expired-files' && u.pathname.endsWith('memberDownload')) return json({ code: 4, msg: 'Invalid Token' });
+      if (downloads === 'no-file-id')
+        return json({
+          code: 0,
+          result: { downloadUrls: [{ url: 'https://exemplo-bucket.oss-us-east-1.aliyuncs.com/sem-id.3mf?Expires=1&OSSAccessKeyId=x&Signature=y' }] }
+        });
+      if (downloads === 'other-file')
+        return json({
+          code: 0,
+          result: {
+            downloadUrls: [{ url: 'https://exemplo-bucket.oss-us-east-1.aliyuncs.com/outro.3mf?Expires=1&OSSAccessKeyId=x&Signature=y', fileId: 'f9' }]
+          }
+        });
       if (downloads === 'elsewhere') return json({ code: 0, result: { downloadUrls: [{ url: 'https://elsewhere.example/f1.3mf', fileId: body.fileIds[0] }] } });
       // Signed links, with "&" written as & in the answer's text (it must be read from the JSON).
       const signed = (name) => `https://exemplo-bucket.oss-us-east-1.aliyuncs.com/${name}?Expires=1\\u0026OSSAccessKeyId=x\\u0026Signature=y`;
@@ -328,6 +341,39 @@ async function main() {
   assert.strictEqual(account.status().expired, false, 'signing in again clears it');
   downloads = 'ok';
 
+  // --- The backup queue: a model left with files missing ("try later", or the sign-in expiring partway)
+  // keeps its online model, so the next round downloads the rest into the same folder ---
+  const queueModels = () =>
+    database.db
+      .prepare('SELECT filePath FROM models')
+      .all()
+      .map((row) => row.filePath); // as actions.modelReferences
+  for (const failure of ['later', 'expired-files']) {
+    database.db.prepare('DELETE FROM models').run();
+    database.db.prepare('DELETE FROM site_files').run();
+    database.db.prepare('INSERT INTO models (filePath, fileName, source) VALUES (?, ?, ?)').run(`url::${CANONICAL}`, 'Exemplo de Modelo', CANONICAL);
+    downloads = failure;
+    creality.forgetPages();
+    const first = await importLink(CANONICAL, deps, { downloadFolder: library }); // as the queue asks (actions.importLink)
+    assert.strictEqual(first.status, 'downloaded', failure);
+    assert.deepStrictEqual(first.saved, ['Exemplo de Modelo - 3 Plates.3mf'], failure);
+    assert.match(first.warning, /Not downloaded yet: Peça Original\.3mf/, failure);
+    assert.ok(queueModels().includes(`url::${CANONICAL}`), `${failure}: the online model stays while files are missing, so the queue tries it again`);
+    if (failure === 'expired-files') await account.signIn({ account: 'conta@exemplo.invalid', password: 'senha-certa' }, web);
+    const folders = fs.readdirSync(library).length;
+    downloads = 'ok';
+    creality.forgetPages();
+    const second = await importLink(CANONICAL, deps, { downloadFolder: library });
+    assert.strictEqual(second.status, 'downloaded', second.warning || failure);
+    assert.strictEqual(second.folder, first.folder, `${failure}: the same folder, not "Name (2)"`);
+    assert.strictEqual(fs.readdirSync(library).length, folders, `${failure}: no new folder`);
+    assert.deepStrictEqual(second.saved, ['Peça Original.3mf'], `${failure}: only the missing file is downloaded again`);
+    assert.strictEqual(second.warning, null, failure);
+    assert.ok(fs.existsSync(path.join(first.folder, 'Exemplo de Modelo - 3 Plates.3mf')), `${failure}: what was saved before is kept`);
+    assert.ok(!queueModels().includes(`url::${CANONICAL}`), `${failure}: complete, the online model goes into the files`);
+    assert.strictEqual(checkLinks(database.db, LINK).links[0].existing.filePath.startsWith(first.folder), true, failure);
+  }
+
   // --- A paid model is not downloaded ---
   group = { ...GROUP, isPay: true, totalPrice: 2.5 };
   creality.forgetPages();
@@ -343,6 +389,23 @@ async function main() {
   await assert.rejects(
     siteFiles.downloadFiles({ url: LINK, folder: library, fileIds: ['f1'] }, { fetchImpl: web }),
     /does not download from \(elsewhere\.example\)/
+  );
+
+  // --- A link for another file than the one asked is refused (its content would get this file's name) ---
+  database.db.prepare('DELETE FROM site_files').run();
+  downloads = 'other-file';
+  const beforeOther = calls.length;
+  await assert.rejects(
+    siteFiles.downloadFiles({ url: LINK, folder: library, fileIds: ['f1'] }, { fetchImpl: web }),
+    /Creality Cloud gave no download link for Peça Original\.3mf/
+  );
+  assert.ok(!calls.slice(beforeOther).some((c) => c.at.endsWith('/outro.3mf')), 'the other file is not downloaded');
+  downloads = 'no-file-id';
+  const lone = await siteFiles.downloadFiles({ url: LINK, folder: library, fileIds: ['f1'] }, { fetchImpl: web });
+  assert.strictEqual(
+    fs.readFileSync(path.join(lone.folder, 'Peça Original.3mf'), 'utf8'),
+    'PK fake 3mf /sem-id.3mf',
+    'a lone link that names no file is the one asked'
   );
   downloads = 'ok';
 
