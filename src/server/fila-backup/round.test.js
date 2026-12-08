@@ -190,6 +190,8 @@ function setup(opts = {}) {
       record('modelReferences', null);
       return [...library].map(([, filePath], i) => ({ id: i + 1, filePath }));
     },
+    // Creality Cloud's sign-in, when the test gives one (`creality`: true or false)
+    ...(opts.creality === undefined ? {} : { crealitySignedIn: () => record('crealitySignedIn', null) && opts.creality }),
     /** @param {string} name @param {string[]} paths */
     placeInCollection: (name, paths) => {
       record('placeInCollection', { name, paths: [...paths] });
@@ -1548,6 +1550,92 @@ test('R-colecao: only reading the list is skipped — the database failing on th
     [COL(1)]
   );
   assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).mensagem, 'database is locked');
+});
+
+// ---------------------------------------------------------------- R-creality
+
+/** @param {number} n */
+const CR = (n) => `https://www.crealitycloud.com/model-detail/exemplo-${n}`;
+const CR_SIGN_IN = 'Not downloaded: Sign in to Creality Cloud (Settings → Integrations → Creality Cloud) to download its files. The online model stays.';
+const CR_EXPIRED =
+  'Not downloaded: Your Creality Cloud sign-in expired: sign in to Creality Cloud again (Settings → Integrations → Creality Cloud). The online model stays.';
+const CR_LATER = 'Not downloaded: Creality Cloud did not give this file now (it limits downloads); try again later. The online model stays.';
+
+test('R-creality: link-only Creality Cloud models are downloaded after the MakerWorld ones, with its sign-in, without touching MakerWorld accounts', async () => {
+  const w = setup({
+    creality: true,
+    accounts: ACCOUNTS.slice(0, 2),
+    library: { [CR(1)]: 'url::' + CR(1), [M(1)]: 'url::' + M(1), [CR(2)]: 'url::' + CR(2), [M(2)]: '/biblioteca/2/2.3mf' }
+  });
+  const result = await w.run();
+  assert.strictEqual(result.fim, 'fim');
+  assert.strictEqual(result.baixados, 3);
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => [c.arg, c.at - T0]),
+    [
+      [M(1), 0],
+      [CR(1), 90000],
+      [CR(2), 180000]
+    ]
+  );
+  assert.deepStrictEqual(w.texts().slice(0, 2), ['biblioteca: 1 modelos do MakerWorld só como link', 'biblioteca: 2 modelos do Creality Cloud só como link']);
+  assert.deepStrictEqual(tables.readAccountUse(w.db), { 'a@exemplo.invalid': S0 }, 'a Creality download is not counted as a MakerWorld account use');
+  assert.strictEqual(w.callsOf('activate').length, 0);
+  const painel = /** @type {any} */ (tables.readState(w.db)).painel;
+  assert.deepStrictEqual(painel.links, { total: 3, faltam: 0, so_stl: [], sem_colecao: 0 });
+});
+
+test('R-creality: without a Creality Cloud sign-in (or a queue that cannot ask) its link-only models are left alone', async () => {
+  for (const creality of [false, undefined]) {
+    const w = setup({ creality, library: { [CR(1)]: 'url::' + CR(1), [M(1)]: 'url::' + M(1) } });
+    const result = await w.run();
+    assert.strictEqual(result.fim, 'fim');
+    assert.deepStrictEqual(
+      w.callsOf('importLink').map((c) => c.arg),
+      [M(1)]
+    );
+    assert.strictEqual(/** @type {any} */ (tables.readState(w.db)).painel.links.total, 1, 'not counted as missing either');
+  }
+});
+
+test('R-creality: a missing or expired sign-in, or "try later", skips the other Creality models in this round; MakerWorld is not stopped nor switched', async () => {
+  for (const warning of [CR_SIGN_IN, CR_EXPIRED, CR_LATER]) {
+    const w = setup({
+      creality: true,
+      accounts: ACCOUNTS.slice(0, 2),
+      library: { [CR(1)]: 'url::' + CR(1), [CR(2)]: 'url::' + CR(2), [M(1)]: 'url::' + M(1) },
+      imports: { [CR(1)]: [{ status: 'exists', warning }] }
+    });
+    const result = await w.run();
+    assert.strictEqual(result.fim, 'fim', warning);
+    assert.deepStrictEqual(
+      w.callsOf('importLink').map((c) => c.arg),
+      [M(1), CR(1)],
+      warning
+    );
+    assert.strictEqual(w.callsOf('activate').length, 0, 'no MakerWorld account switch');
+    assert.ok(
+      w.texts().some((t) => t.startsWith('Creality Cloud: parei os modelos do Creality nesta rodada')),
+      w.texts().join('\n')
+    );
+  }
+});
+
+test('R-creality: another answer (a paid model) is logged and the next Creality model is tried', async () => {
+  const w = setup({
+    creality: true,
+    library: { [CR(1)]: 'url::' + CR(1), [CR(2)]: 'url::' + CR(2) },
+    imports: {
+      [CR(1)]: [
+        { status: 'exists', warning: 'Not downloaded: This Creality Cloud model is paid: buy it and download it on Creality Cloud. The online model stays.' }
+      ]
+    }
+  });
+  await w.run();
+  assert.deepStrictEqual(
+    w.callsOf('importLink').map((c) => c.arg),
+    [CR(1), CR(2)]
+  );
 });
 
 (async () => {

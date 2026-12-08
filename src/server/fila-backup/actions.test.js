@@ -37,6 +37,7 @@ test('it has every action the round calls, and Run now’s', () => {
     'activate',
     'checkLinks',
     'collectionModels',
+    'crealitySignedIn',
     'downloadProfiles',
     'importLink',
     'libraryCollections',
@@ -46,6 +47,19 @@ test('it has every action the round calls, and Run now’s', () => {
     'resetCaptchaPause',
     'siteDetails'
   ]);
+});
+
+test('crealitySignedIn: only with a Creality Cloud sign-in that has not expired', () => {
+  const db = database.db;
+  const signedIn = /** @type {() => boolean} */ (actions.crealitySignedIn);
+  assert.strictEqual(signedIn(), false);
+  const save = (/** @type {object} */ value) =>
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('crealityAccount', ?)").run(JSON.stringify(value));
+  save({ account: 'a@exemplo.invalid', userId: '1', token: 'T' });
+  assert.strictEqual(signedIn(), true);
+  save({ account: 'a@exemplo.invalid', userId: '1', token: 'T', expired: true });
+  assert.strictEqual(signedIn(), false);
+  db.prepare("DELETE FROM settings WHERE key = 'crealityAccount'").run();
 });
 
 test('reading: accounts, the library collections and their models, known links, every model reference', async () => {

@@ -26,6 +26,8 @@ const SIGNIN_EXPIRED = 'sign-in has expired';
 /** What importLink says when the MakerWorld sign-in is missing or was refused. */
 const SIGN_IN = 'sign in to MakerWorld';
 const NO_PROFILE = 'no print profile';
+/** What importLink says when Creality Cloud's sign-in is missing or expired, or it asks to wait (creality.js). */
+const CREALITY_STOP = ['Sign in to Creality Cloud', 'Creality Cloud sign-in expired', 'it limits downloads'];
 
 /**
  * @typedef {{
@@ -37,10 +39,12 @@ const NO_PROFILE = 'no print profile';
  *   siteDetails(url: string): Promise<{ details?: { profiles?: unknown[] }, downloads?: unknown[] } | null>,
  *   downloadProfiles(url: string): Promise<{ result: { saved?: string[], warning?: string | null, signIn?: boolean, error?: string } | null, error?: string } | null>,
  *   modelReferences(): any,
- *   placeInCollection(name: string, filePaths: string[]): any
+ *   placeInCollection(name: string, filePaths: string[]): any,
+ *   crealitySignedIn?(): any
  * }} QueueActions  accounts → [{ account, name, active }]; libraryCollections → [{ id, name, smart }];
  *   collectionModels → [{ filePath, source }]; checkLinks → { links: [{ url, existing: { filePath } | null }] };
- *   modelReferences → [{ id, filePath }]; placeInCollection → { name, created, added, smart } (organize.js).
+ *   modelReferences → [{ id, filePath }]; placeInCollection → { name, created, added, smart } (organize.js);
+ *   crealitySignedIn → whether Creality Cloud downloads can be tried (without it, they are not).
  *   Any of them may answer directly or with a promise.
  * @typedef {{ now(): number, sleep(ms: number, signal?: AbortSignal): Promise<void> }} QueueClock
  *   `sleep` with a signal: once aborted, the timer is dropped (the promise may never settle).
@@ -305,20 +309,23 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
 
   /**
    * One model through the Add Links action (script:248-284). `conta`: the panel line that loses a
-   * "missing" when it arrives.
+   * "missing" when it arrives. Answers what importLink answered.
    * @param {string} link
    * @param {any} conta
    */
   const downloadLink = async (link, conta) => {
     checkStop();
+    /** @type {any} */
+    let r;
     for (;;) {
-      const r = (await download(link, IMPORT_TIMEOUT_MS, () => actions.importLink(link))) || {};
+      r = (await download(link, IMPORT_TIMEOUT_MS, () => actions.importLink(link))) || {};
       const aviso = r.warning || '';
       if (r.status === 'downloaded') {
         // even with a warning (profiles missing): it counts, and the next model switches account if needed
         baixados += 1;
         if (justDownloaded) justDownloaded.push({ link, filePath: typeof r.filePath === 'string' && r.filePath ? r.filePath : null });
-        if (current) noteUse(current.account);
+        // a Creality Cloud model (no MakerWorld number) is not a use of the MakerWorld account
+        if (current && modelNumber(link)) noteUse(current.account);
         conta.faltam = Math.max(0, conta.faltam - 1);
         if ('sem_colecao' in conta && !linesOfModel.has(/** @type {string} */ (modelNumber(link)))) conta.sem_colecao = Math.max(0, conta.sem_colecao - 1);
         mark(link, false);
@@ -345,6 +352,7 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
       break;
     }
     await wait();
+    return r;
   };
 
   /**
@@ -538,22 +546,40 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
     const online = [];
     /** @type {string[]} */
     const onlineStl = [];
+    // And, with a Creality Cloud sign-in, its link-only models (after MakerWorld's; Add Links downloads them).
+    /** @type {string[]} */
+    const creality = [];
+    const withCreality = actions.crealitySignedIn ? Boolean(await actions.crealitySignedIn()) : false;
     for (const m of (await actions.modelReferences()) || []) {
       const filePath = String(m.filePath || '');
-      if (!filePath.startsWith('url::') || !filePath.includes('makerworld.com')) continue;
+      if (!filePath.startsWith('url::')) continue;
       const link = filePath.slice('url::'.length);
+      if (withCreality && /^https:\/\/www\.crealitycloud\.com\//.test(link)) {
+        if (!ignored.has(keyOf(link))) creality.push(link);
+        continue;
+      }
+      if (!filePath.includes('makerworld.com')) continue;
       if (soStl.has(keyOf(link))) onlineStl.push(link);
       else if (!ignored.has(keyOf(link))) online.push(link);
     }
     if (online.length) say(`biblioteca: ${online.length} modelos do MakerWorld só como link`);
+    if (creality.length) say(`biblioteca: ${creality.length} modelos do Creality Cloud só como link`);
     const linksLine = {
-      total: online.length + onlineStl.length,
-      faltam: online.length,
+      total: online.length + onlineStl.length + creality.length,
+      faltam: online.length + creality.length,
       so_stl: onlineStl,
-      sem_colecao: online.filter((link) => !linesOfModel.has(/** @type {string} */ (modelNumber(link)))).length
+      sem_colecao: online.filter((link) => !linesOfModel.has(/** @type {string} */ (modelNumber(link)))).length + creality.length
     };
     publish({ links: linksLine });
     for (const link of online) await downloadLink(link, linksLine);
+    for (const link of creality) {
+      const aviso = String((await downloadLink(link, linksLine)).warning || '');
+      // Without a valid sign-in, or when Creality asks to wait, the next ones would get the same answer.
+      if (CREALITY_STOP.some((text) => aviso.includes(text))) {
+        say(`Creality Cloud: parei os modelos do Creality nesta rodada: ${aviso.slice(0, 150)}`);
+        break;
+      }
+    }
   };
 
   try {

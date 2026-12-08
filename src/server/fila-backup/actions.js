@@ -56,6 +56,8 @@ module.exports = {
     if (result.created || result.added) events.broadcast('collections-changed');
     return result;
   },
+  /** Creality Cloud's link-only models are downloaded only with its sign-in (creality-account.js). */
+  crealitySignedIn: () => Boolean(require('../creality-account').authHeaders()),
   /** Forgets the 30-minute pause that follows a robot check (Run now: a person says it is solved). */
   resetCaptchaPause: () => siteDetails.resetCaptchaPause()
 };
