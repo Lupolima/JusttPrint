@@ -71,7 +71,7 @@ export interface PrintSettings {
 
 /** A model's details from its site (src/core/makerworld.js, src/core/site-model-details.js). */
 export interface MakerWorldDetails {
-  site: 'makerworld' | 'printables' | 'thingiverse';
+  site: 'makerworld' | 'printables' | 'thingiverse' | 'creality' | 'makeronline';
   url: string;
   id: string;
   title: string | null;
@@ -110,7 +110,14 @@ export interface MakerWorldDetails {
   edited?: string[];
 }
 
-export const SITE_LABELS: Record<string, string> = { makerworld: 'MakerWorld', printables: 'Printables', thingiverse: 'Thingiverse' };
+// Thingiverse stays last here and in MODEL_LINKS: the pt-BR layer (pt-BR/interface/cults.js) adds Cults after it in the built app.
+export const SITE_LABELS: Record<string, string> = {
+  makerworld: 'MakerWorld',
+  printables: 'Printables',
+  creality: 'Creality Cloud',
+  makeronline: 'MakerOnline',
+  thingiverse: 'Thingiverse'
+};
 
 /** A downloaded print profile: the library file that holds it. */
 export interface ProfileDownload {
@@ -193,11 +200,14 @@ export const accountStatus = () => callAction<AccountStatus>('makerworld-account
 const MODEL_LINKS: [string, RegExp][] = [
   ['makerworld', /^(?:https?:\/\/)?(?:www\.)?makerworld\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?models\/\d+/i],
   ['printables', /^(?:https?:\/\/)?(?:www\.)?printables\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?model\/\d+/i],
+  // The same links as the server's (src/core/link-import.js SITES).
+  ['creality', /^(?:https?:\/\/)?(?:www\.)?crealitycloud\.com\/(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?model-detail\/[a-z0-9]/i],
+  ['makeronline', /^(?:https?:\/\/)?(?:www\.)?makeronline\.com\/(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?model\/[^/]+\/\d+\.html/i],
   ['thingiverse', /^(?:https?:\/\/)?(?:www\.)?thingiverse\.com\/thing:\d+/i]
 ];
 
 /**
- * The MakerWorld, Printables or Thingiverse model link of a model: its online-model path, else
+ * The MakerWorld, Printables, Creality Cloud, MakerOnline or Thingiverse model link of a model: its online-model path, else
  * its source. Null for anything else.
  */
 export function siteModelUrl(model: { filePath?: string | null; source?: unknown } | null): { site: string; url: string } | null {

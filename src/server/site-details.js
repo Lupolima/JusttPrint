@@ -106,10 +106,10 @@ function makerWorldLink(url) {
   return link;
 }
 
-/** A model link whose files can be added by hand (Add Downloaded Files…): MakerWorld, or Cults, which gives no downloads. */
+/** A model link whose files can be added by hand (Add Downloaded Files…): MakerWorld, or Cults and MakerOnline, which give no downloads. */
 function manualLink(url) {
   const link = parseModelLink(url);
-  if (!link || (link.site !== 'makerworld' && link.site !== 'cults')) throw new Error('Not a MakerWorld or Cults model link');
+  if (!link || !['makerworld', 'cults', 'makeronline'].includes(link.site)) throw new Error('Not a MakerWorld or Cults model link');
   return link;
 }
 
@@ -478,10 +478,12 @@ async function thingiverseSiteDetails(link, fetchImpl) {
   return thingiverseDetails({ id: link.id, url: link.url, fromPage, html: blocked ? '' : html, thing, tags, files, ancestors });
 }
 
-/** A model's details from its site: MakerWorld, Printables, Thingiverse or Cults; null when there is no such model. */
+/** A model's details from its site: MakerWorld, Printables, Thingiverse, Cults, Creality Cloud or MakerOnline; null when there is no such model. */
 async function siteModelDetails(link, fetchImpl) {
   if (link.site === 'printables') return printablesSiteDetails(link, fetchImpl);
   if (link.site === 'cults') return cultsDetails(await require('./cults').creation(link.id, fetchImpl), link.url);
+  if (link.site === 'creality') return require('./creality').modelDetails(link, fetchImpl);
+  if (link.site === 'makeronline') return require('../core/makeronline').makerOnlineDetails(await require('./makeronline').mold(link.id, fetchImpl), link.url);
   if (link.site === 'thingiverse') return thingiverseSiteDetails(link, fetchImpl);
   const body = await fetchDesign(link, fetchImpl);
   // The same model in Portuguese (MakerWorld's translation); not worth failing the details for.
@@ -705,7 +707,7 @@ function addedByHandFolder(key, ctx) {
   const modelFolders = require('./model-folders');
   const rows = database.db
     .prepare(
-      "SELECT filePath, source FROM models WHERE filePath NOT LIKE 'url::%' AND (source LIKE '%makerworld.com%' OR source LIKE '%cults3d.com%') ORDER BY id DESC"
+      "SELECT filePath, source FROM models WHERE filePath NOT LIKE 'url::%' AND (source LIKE '%makerworld.com%' OR source LIKE '%cults3d.com%' OR source LIKE '%makeronline.com%') ORDER BY id DESC"
     )
     .all();
   for (const { filePath, source } of rows) {

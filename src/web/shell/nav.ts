@@ -435,6 +435,14 @@ export const SETTINGS: SettingsGroup[] = [
         embed: { dialog: 'thingiverse-settings-dialog', open: 'openThingiverseSettings' }
       },
       {
+        id: 'creality',
+        label: 'Creality Cloud',
+        description: 'The sign-in Add Links downloads Creality Cloud models with.',
+        icon: KeyRound,
+        run: open('openCrealitySettings'),
+        embed: { dialog: 'creality-settings-dialog', open: 'openCrealitySettings' }
+      },
+      {
         id: 'catalog-sources',
         label: 'Filament catalogue',
         description: 'What Add from catalogue searches: the bundled catalogue, and SpoolmanDB when downloaded.',

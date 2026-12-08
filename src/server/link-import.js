@@ -5,8 +5,9 @@
  * saves it as a link-only model (filePath "url::<link>"), with its picture as the thumbnail.
  *
  * The server only contacts fixed addresses: Printables' GraphQL API, MakerWorld's design API,
- * the Thingiverse model page, Cults' GraphQL API, and pictures on those sites' image hosts. A link
- * only supplies the model number (Cults: its name), so pasted text cannot make the server load anything else.
+ * the Thingiverse model page, Cults' GraphQL API, Creality Cloud's model page and API, MakerOnline's
+ * model API, and pictures on those sites' image hosts. A link only supplies the model number (Cults and
+ * Creality Cloud: its name), so pasted text cannot make the server load anything else.
  */
 
 const https = require('https');
@@ -27,6 +28,7 @@ const {
   parseModelLink,
   printablesQuery
 } = require('../core/link-import');
+const { fromMakerOnline } = require('../core/makeronline');
 const { THUMBNAIL_ABSOLUTE_MAX_LOAD_CHARS } = require('../core/thumbnails');
 
 const TIMEOUT_MS = 15000;
@@ -157,6 +159,16 @@ async function fetchModelInfo(link, fetchImpl = httpsFetch) {
     if (!info) throw notFound('Cults has no model with this name');
     return info;
   }
+  if (link.site === 'creality') {
+    const info = await require('./creality').modelInfo(link, fetchImpl);
+    if (!info) throw notFound('Creality Cloud has no model with this name');
+    return info;
+  }
+  if (link.site === 'makeronline') {
+    const info = fromMakerOnline(await require('./makeronline').mold(link.id, fetchImpl));
+    if (!info) throw notFound('MakerOnline has no model with this number');
+    return info;
+  }
   if (link.site === 'makerworld') {
     const body = await fetchJson(fetchImpl, `https://makerworld.com/api/v1/design-service/design/${link.id}`, {
       headers: { accept: 'application/json' }
@@ -195,7 +207,8 @@ function knownModels(db) {
   const rows = db
     .prepare(
       `SELECT filePath, fileName, source FROM models
-    WHERE filePath LIKE 'url::%' OR source LIKE '%printables.com%' OR source LIKE '%thingiverse.com%' OR source LIKE '%makerworld.com%' OR source LIKE '%cults3d.com%'`
+    WHERE filePath LIKE 'url::%' OR source LIKE '%printables.com%' OR source LIKE '%thingiverse.com%' OR source LIKE '%makerworld.com%' OR source LIKE '%cults3d.com%'
+    OR source LIKE '%crealitycloud.com%' OR source LIKE '%makeronline.com%'`
     )
     .all();
   const known = new Map();
@@ -254,8 +267,9 @@ async function importLink(raw, deps, options = {}) {
   if (!link) throw new Error('Not a Printables, Thingiverse or MakerWorld model link');
   // With a download folder, files are downloaded; none chosen (empty `profileIds`/`fileIds`): no download.
   const chosenNone = (Array.isArray(options.profileIds) && !options.profileIds.length) || (Array.isArray(options.fileIds) && !options.fileIds.length);
-  // Cults gives no download links: its models are added online, and their files by hand.
-  const downloading = !!options.downloadFolder && !chosenNone && link.site !== 'cults' && (link.site === 'makerworld' ? !!download : !!downloadFiles);
+  // Cults gives no download links and MakerOnline asks for a captcha: their models are added online, and their files by hand.
+  const byHand = link.site === 'cults' || link.site === 'makeronline';
+  const downloading = !!options.downloadFolder && !chosenNone && !byHand && (link.site === 'makerworld' ? !!download : !!downloadFiles);
   const existing = knownModels(db).get(linkKey(link));
   const exists = (/** @type {string | null} */ warning = null) => ({
     status: 'exists',
@@ -272,11 +286,11 @@ async function importLink(raw, deps, options = {}) {
   let info = null;
   /** @type {string | null} */
   let warning =
-    options.downloadFolder && link.site === 'cults'
-      ? "Not downloaded: Cults does not let JusttPrint download files. Download them on Cults, then add them with Add Downloaded Files… in the model's details."
+    options.downloadFolder && byHand
+      ? `Not downloaded: ${SITES[link.site].label} does not let JusttPrint download files. Download them on ${SITES[link.site].label}, then add them with Add Downloaded Files… in the model's details.`
       : null;
 
-  // Printables and Thingiverse with a download folder: the chosen files (every model file when not
+  // Printables, Thingiverse and Creality Cloud with a download folder: the chosen files (every model file when not
   // chosen), so the model arrives as its files. If that fails, the online model is added instead.
   if (downloading && link.site !== 'makerworld') {
     try {
@@ -358,7 +372,7 @@ async function importLink(raw, deps, options = {}) {
   for (const url of pictures) {
     try {
       const cover = await fetchImage(url, fetchImpl);
-      // Cults: its other pictures after the cover, as the gallery ("::"), while the app still loads it.
+      // Cults, Creality Cloud and MakerOnline: their other pictures after the cover, as the gallery ("::"), while the app still loads it.
       const gallery = [cover];
       for (const other of (info && info.gallery) || []) {
         const image = await fetchImage(other, fetchImpl).catch(() => null);

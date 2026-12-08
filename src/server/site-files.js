@@ -26,7 +26,9 @@ const TOKEN_KEY = 'thingiverseToken';
 /** Hosts the files themselves come from. */
 const FILE_HOSTS = {
   printables: ['files.printables.com', 'media.printables.com'],
-  thingiverse: ['cdn.thingiverse.com', 'thingiverse-production-new.s3.amazonaws.com', 'thingiverse-production.s3.amazonaws.com']
+  thingiverse: ['cdn.thingiverse.com', 'thingiverse-production-new.s3.amazonaws.com', 'thingiverse-production.s3.amazonaws.com'],
+  // Creality Cloud's signed download links (creality.js) are on Alibaba Cloud's file storage.
+  creality: ['aliyuncs.com', 'creality.com', 'crealitycloud.com']
 };
 
 /** Model files are ticked to start; printer-specific ones (G-code, SLA) are not. */
@@ -134,7 +136,8 @@ function gcodePrint(file) {
  */
 async function listFiles(url, fetchImpl = httpsFetch) {
   const link = parseModelLink(url);
-  if (!link || !['printables', 'thingiverse'].includes(link.site)) throw new Error('Not a Printables or Thingiverse model link');
+  if (!link || !['printables', 'thingiverse', 'creality'].includes(link.site)) throw new Error('Not a Printables or Thingiverse model link');
+  if (link.site === 'creality') return require('./creality').listFiles(link, fetchImpl);
   if (link.site === 'printables') {
     const data = await printablesGraphql(
       'query JusttPrintFiles($id: ID!) { print(id: $id) { stls { id name fileSize } gcodes { id name fileSize printer { name } material { name } printDuration weight layerHeight nozzleDiameter } slas { id name fileSize } otherFiles { id name fileSize } } }',
@@ -194,6 +197,7 @@ const allowedHost = (site, raw) => {
 
 /** Where one file downloads from. */
 async function fileUrl(link, file, fetchImpl) {
+  if (link.site === 'creality') return require('./creality').fileUrl(link, file, fetchImpl);
   if (link.site === 'printables') {
     const data = await printablesGraphql(
       'mutation JusttPrintDownload($id: ID!, $printId: ID!, $fileType: DownloadFileTypeEnum!, $source: DownloadSourceEnum!) { getDownloadLink(id: $id, printId: $printId, fileType: $fileType, source: $source) { ok errors { field messages } output { link } } }',
@@ -245,8 +249,10 @@ function plainName(name, fallback) {
  */
 async function downloadFiles({ url, folder, fileIds = null }, { fetchImpl = httpsFetch, onProgress = null, info = null } = {}) {
   const link = parseModelLink(url);
-  if (!link || !['printables', 'thingiverse'].includes(link.site)) throw new Error('Not a Printables or Thingiverse model link');
+  if (!link || !['printables', 'thingiverse', 'creality'].includes(link.site)) throw new Error('Not a Printables or Thingiverse model link');
   if (link.site === 'thingiverse' && !token()) throw needsTokenError();
+  // Creality Cloud: a sign-in, and not a paid model.
+  if (link.site === 'creality') await require('./creality').checkDownload(link, fetchImpl);
   const key = linkKey(link);
   const siteDetails = require('./site-details');
   const { checkWritableFolder, maxUploadBytes, placeWithoutReplacing } = require('./uploads');

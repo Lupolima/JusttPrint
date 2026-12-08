@@ -7,6 +7,7 @@ import {
   makerWorldUrl,
   shownProfiles,
   siteModelUrl,
+  SITE_LABELS,
   uploadEach,
   type MakerWorldProfile
 } from './makerworld';
@@ -37,6 +38,20 @@ describe('MakerWorld in the details panel', () => {
       url: 'https://www.thingiverse.com/thing:7418273'
     });
     expect(siteModelUrl({ filePath: '/l/x.stl', source: 'https://thangs.com/m/1' })).toBeNull();
+  });
+
+  it('finds Creality Cloud and MakerOnline links', () => {
+    expect(siteModelUrl({ filePath: 'url::https://www.crealitycloud.com/model-detail/exemplo-de-modelo' })).toEqual({
+      site: 'creality',
+      url: 'https://www.crealitycloud.com/model-detail/exemplo-de-modelo'
+    });
+    expect(siteModelUrl({ filePath: '/l/x.3mf', source: 'https://www.makeronline.com/en/model/Caixa%20de%20Exemplo/900123.html' })).toEqual({
+      site: 'makeronline',
+      url: 'https://www.makeronline.com/en/model/Caixa%20de%20Exemplo/900123.html'
+    });
+    expect(siteModelUrl({ filePath: '/l/x.3mf', source: 'https://www.crealitycloud.com/model-tags/vaso' })).toBeNull();
+    expect(SITE_LABELS.creality).toBe('Creality Cloud');
+    expect(Object.keys(SITE_LABELS).pop()).toBe('thingiverse');
   });
 
   it('formats print time and weight', () => {

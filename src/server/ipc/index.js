@@ -6,6 +6,7 @@ require('./alerts');
 require('./categories');
 require('./capas-site');
 require('./collections');
+require('./creality');
 require('./backup');
 require('./context-menu');
 require('./context-menu-generate-tags');

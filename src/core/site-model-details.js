@@ -324,4 +324,4 @@ function cultsDetails(creation, url) {
   return details;
 }
 
-module.exports = { printablesDetails, thingiverseDetails, cultsDetails };
+module.exports = { printablesDetails, thingiverseDetails, cultsDetails, blank, filesOf };

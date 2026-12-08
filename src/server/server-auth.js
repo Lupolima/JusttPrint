@@ -34,6 +34,8 @@ const SETTING_KEYS = {
   makerWorldAccount: 'makerWorldAccount',
   /** The other MakerWorld sign-ins, kept to switch to without the password. */
   makerWorldSavedAccounts: 'makerWorldSavedAccounts',
+  /** The Creality Cloud sign-in for downloads: creality-account.js. */
+  crealityAccount: 'crealityAccount',
   /** The Thingiverse API token for downloads: site-files.js. */
   thingiverseToken: 'thingiverseToken',
   /** The Google Cloud Translation API key: google-translate.js. */

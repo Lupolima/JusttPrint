@@ -70,6 +70,7 @@ import { UsersDialog } from './UsersDialog';
 import { UploadDialog, UploadDropZone } from './upload/UploadDialog';
 import { LinkImportDialog } from './links/LinkImportDialog';
 import { ThingiverseSettingsDialog } from './links/ThingiverseSettingsDialog';
+import { CrealitySettingsDialog } from './links/CrealitySettingsDialog';
 import { SiteFilesDownloadDialog } from './links/SiteFilesDownloadDialog';
 import { MakerWorldDownloadDialog } from './makerworld/MakerWorldDownloadDialog';
 import { MakerWorldSettingsDialog } from './makerworld/MakerWorldSettingsDialog';
@@ -111,6 +112,7 @@ function Screens() {
       <PhotoSearchDialog />
       <AssemblyDialog />
       <ThingiverseSettingsDialog />
+      <CrealitySettingsDialog />
       <SiteFilesDownloadDialog />
       <AddToCollectionDialog />
       <ShareDialog />

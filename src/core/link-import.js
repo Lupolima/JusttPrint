@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Bulk import from links: finding Printables, Thingiverse, MakerWorld and Cults model links in pasted
+ * Bulk import from links: finding Printables, Thingiverse, MakerWorld, Cults, Creality Cloud and MakerOnline model links in pasted
  * text, and reading a model's name, designer, license and picture from what each site answers.
  * No network access here; src/server/link-import.js does the fetching.
  */
@@ -37,6 +37,20 @@ const SITES = {
     // second part says "3D model" in the page's language, the third is the category in it.
     pattern: /^(?:www\.)?cults3d\.com$/,
     path: /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?=[^/]*3d)(?=[^/]*mod)[^/]+\/[^/]+\/([a-z0-9]+(?:-[a-z0-9]+)*)\/?$/i
+  },
+  creality: {
+    label: 'Creality Cloud',
+    // crealitycloud.com/model-detail/a-model-name, /pt-BR/model-detail/<24 hex digits>?profileId=…:
+    // the model is the end of the link (its name, or its number in hex); the page without a language is the designer's text.
+    pattern: /^(?:www\.)?crealitycloud\.com$/,
+    path: /^\/(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?model-detail\/([a-z0-9]+(?:[-_][a-z0-9]+)*)\/?$/i,
+    canonical: (id) => `https://www.crealitycloud.com/model-detail/${id}`
+  },
+  makeronline: {
+    label: 'MakerOnline',
+    // makeronline.com/en/model/<the title, %-encoded>/123456.html: the model is the number.
+    pattern: /^(?:www\.)?makeronline\.com$/,
+    path: /^\/(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?model\/[^/]+\/(\d+)\.html$/i
   }
 };
 
@@ -67,6 +81,22 @@ function parseModelLink(raw) {
     if (site === 'cults') {
       const name = match[1].toLowerCase();
       return { site, id: name, url: `https://cults3d.com${match[0].replace(/\/$/, '')}`, slug: name };
+    }
+    if (site === 'creality') {
+      const name = match[1].toLowerCase();
+      return { site, id: name, url: info.canonical(name), slug: /^[0-9a-f]{24}$/.test(name) ? '' : name };
+    }
+    // MakerOnline: the link is kept as pasted (without what follows "?"): its address needs the title.
+    if (site === 'makeronline') {
+      const id = String(Number(match[1]));
+      if (id === '0') return null;
+      let title = (/\/model\/([^/]+)\//i.exec(match[0]) || [])[1] || '';
+      try {
+        title = decodeURIComponent(title);
+      } catch (_) {
+        /* kept as it is */
+      }
+      return { site, id, url: `https://www.makeronline.com${match[0]}`, slug: title };
     }
     const id = String(Number(match[1]));
     if (id === '0') return null;
@@ -190,7 +220,8 @@ function findModelLinks(text) {
   const seen = new Set();
   let skipped = 0;
   for (const line of String(text || '').split(/\r?\n/)) {
-    const candidates = line.match(/(?:https?:\/\/|www\.)[^\s<>"']+|\b(?:printables|thingiverse|makerworld|cults3d)\.com\/[^\s<>"']+/gi) || [];
+    const candidates =
+      line.match(/(?:https?:\/\/|www\.)[^\s<>"']+|\b(?:printables|thingiverse|makerworld|cults3d|crealitycloud|makeronline)\.com\/[^\s<>"']+/gi) || [];
     for (const candidate of candidates) {
       const link = parseModelLink(candidate);
       if (!link) {
@@ -203,8 +234,8 @@ function findModelLinks(text) {
       if (seen.has(key)) continue;
       seen.add(key);
       if (links.length >= MAX_LINKS) skipped++;
-      // A MakerWorld link may name a print profile (#profileId-3376302).
-      else links.push({ ...link, profileId: (/#profileId-(\d+)/.exec(candidate) || [])[1] || null });
+      // A MakerWorld link may name a print profile (#profileId-3376302), a Creality Cloud one too (?profileId=<24 hex digits>).
+      else links.push({ ...link, profileId: (/#profileId-(\d+)|[?&]profileId=([0-9a-f]{24})\b/i.exec(candidate) || []).slice(1).find(Boolean) || null });
     }
   }
   return { links, lists, unsupported: [...new Set(unsupported)], skipped };
@@ -386,7 +417,16 @@ function fromThingiversePage(html, id) {
 }
 
 /** Hosts a model picture may come from. */
-const IMAGE_HOSTS = ['media.printables.com', 'makerworld.bblmw.com', 'cdn.thingiverse.com', 'resize.thingiverse.com', 'images.cults3d.com', 'fbi.cults3d.com'];
+const IMAGE_HOSTS = [
+  'media.printables.com',
+  'makerworld.bblmw.com',
+  'cdn.thingiverse.com',
+  'resize.thingiverse.com',
+  'images.cults3d.com',
+  'fbi.cults3d.com',
+  'pic2-cdn.creality.com',
+  'cdn-acop.makeronline.com'
+];
 
 function isAllowedImageUrl(raw) {
   try {
