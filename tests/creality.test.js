@@ -15,6 +15,7 @@ const { nuxtData, crealityModel } = require('../src/core/creality');
 const account = require('../src/server/creality-account');
 const creality = require('../src/server/creality');
 const siteFiles = require('../src/server/site-files');
+const siteDetails = require('../src/server/site-details');
 const { importLink, checkLinks } = require('../src/server/link-import');
 const { SECRET_SETTING_KEYS } = require('../src/server/server-auth');
 
@@ -408,6 +409,39 @@ async function main() {
     'a lone link that names no file is the one asked'
   );
   downloads = 'ok';
+
+  // --- Add Downloaded Files…: a Creality Cloud model's files can be added by hand too (a failed download, no sign-in, a paid model) ---
+  database.db.prepare('DELETE FROM models').run();
+  database.db.prepare('DELETE FROM site_files').run();
+  creality.forgetPages();
+  await siteDetails.getDetails(LINK, { fetchImpl: web }); // the kept details the folder is named after
+  const byHand = await siteDetails.prepareManualFolder({ url: LINK, folder: library });
+  assert.ok(fs.statSync(byHand.folder).isDirectory() && path.dirname(byHand.folder) === library, 'a folder made for the model, in the chosen folder');
+  assert.ok(path.basename(byHand.folder).startsWith('Exemplo de Modelo'), 'named after the model');
+  // A file added there, with the model's link as its source, and then more files: the same folder, not "Name (2)".
+  fs.writeFileSync(path.join(byHand.folder, 'feito-a-mao.3mf'), 'PK by hand');
+  database.db
+    .prepare('INSERT INTO models (filePath, fileName, source) VALUES (?, ?, ?)')
+    .run(path.join(byHand.folder, 'feito-a-mao.3mf'), 'feito-a-mao.3mf', CANONICAL);
+  const second = await siteDetails.prepareManualFolder({ url: LINK, folder: library });
+  assert.strictEqual(second.folder, byHand.folder, 'files added by hand a second time go to the same folder');
+  // Files the queue downloaded before (site_files) win: they go into that folder.
+  const queued = path.join(library, 'Baixado Antes');
+  fs.mkdirSync(queued);
+  require('../src/server/model-folders').register(queued);
+  fs.writeFileSync(path.join(queued, 'antes.3mf'), 'PK before');
+  database.db.prepare('INSERT INTO models (filePath, fileName, source) VALUES (?, ?, ?)').run(path.join(queued, 'antes.3mf'), 'antes.3mf', CANONICAL);
+  database.db.prepare('INSERT INTO site_files (file_path, key, profile_id) VALUES (?, ?, ?)').run(path.join(queued, 'antes.3mf'), `creality:${SLUG}`, 'f1');
+  const third = await siteDetails.prepareManualFolder({ url: LINK, folder: library });
+  assert.strictEqual(third.folder, queued, 'a model downloaded in part by the queue gets the rest in its folder');
+  // The files added are scanned into the model, which keeps its Creality Cloud link.
+  const finished = await siteDetails.finishManualFolder({ url: LINK, folder: queued, files: ['antes.3mf'] });
+  assert.strictEqual(finished.folder, queued);
+  // Other sites keep their own paths: Thingiverse and Printables links are still refused here.
+  await assert.rejects(
+    siteDetails.prepareManualFolder({ url: 'https://www.printables.com/model/123-exemplo', folder: library }),
+    /Not a MakerWorld, Creality Cloud, Cults or MakerOnline model link/
+  );
 
   console.log('creality tests passed');
 }

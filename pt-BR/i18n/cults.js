@@ -13,6 +13,9 @@
 // mudou, então trocar o texto deixaria "Cults" na próxima vez que a janela abrisse para o MakerWorld.
 // O MakerOnline (da Anycubic) recebe o mesmo tratamento: o download dele pede captcha, então os
 // arquivos também entram à mão. Os textos levam o nome do site do modelo mostrado.
+// O Creality Cloud recebe o botão também, mas ao lado do "Baixar para a biblioteca…" do autor, que
+// continua lá (o JusttPrint baixa sozinho quando consegue): serve para quando não consegue (sem login,
+// login vencido, modelo pago, "tente depois"). A janela é a mesma, com o nome do Creality Cloud.
 // Em um servidor sem esse suporte nenhum painel é do Cults nem do MakerOnline, e este script não faz nada.
 (function () {
   'use strict';
@@ -23,7 +26,11 @@
   const pt = () => document.documentElement.lang === 'pt-BR';
   const txt = {
     botao: () => (pt() ? 'Adicionar arquivos baixados…' : 'Add Downloaded Files…'),
-    notaPainel: (s) => (s === 'Cults'
+    notaPainel: (s) => (s === 'Creality Cloud'
+      ? (pt()
+        ? 'Se o JusttPrint não conseguir baixar (sem login no Creality Cloud, modelo pago ou limite do site), baixe no Creality Cloud e adicione aqui: vão para a pasta do modelo, com as fotos.'
+        : 'If JusttPrint cannot download (no Creality Cloud sign-in, a paid model or the site\'s limit), download on Creality Cloud and add the files here: they go into the model\'s folder, with its pictures.')
+      : s === 'Cults'
       ? (pt()
         ? 'O Cults não deixa o JusttPrint baixar os arquivos, nem os gratuitos. Baixe no Cults e adicione aqui: vão para a pasta do modelo, com as fotos e os vídeos do Cults.'
         : 'Cults does not let JusttPrint download the files, not even free ones. Download them on Cults and add them here: they go into the model\'s folder, with its Cults pictures and videos.')
@@ -40,6 +47,7 @@
   // Páginas de modelo dos sites sem download (as mesmas regras do servidor, src/core/link-import.js SITES).
   const SITES_A_MAO = [
     ['Cults', /^https:\/\/(?:www\.)?cults3d\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?=[^/]*3d)(?=[^/]*mod)[^/]+\/[^/]+\/[a-z0-9-]+\/?$/i],
+    ['Creality Cloud', /^https:\/\/(?:www\.)?crealitycloud\.com\/(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?model-detail\/[a-z0-9]+(?:[-_][a-z0-9]+)*\/?$/i],
     ['MakerOnline', /^https:\/\/(?:www\.)?makeronline\.com\/(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?model\/[^/]+\/\d+\.html$/i],
   ];
   // O nome do site de um link de modelo sem download, ou null.
@@ -67,7 +75,7 @@
   // --- Painel de detalhes: o botão do autor escondido, o nosso no lugar ---
   function painel() {
     // O React reaproveita o painel ao trocar de modelo: o que era do Cults pode não ser mais.
-    for (const secao of document.querySelectorAll('section.jp-cults-painel')) {
+    for (const secao of document.querySelectorAll('section[data-jp-site]')) {
       // Também quando o modelo novo é do outro site sem download: os textos levam o nome do site.
       if (secao.querySelector('#jp-site-download') && linkCults(secao) && secao.dataset.jpSite === siteDe(linkCults(secao))) continue;
       secao.classList.remove('jp-cults-painel');
@@ -77,7 +85,8 @@
     for (const baixar of document.querySelectorAll('#jp-site-download')) {
       const secao = baixar.closest('section');
       if (!secao || !linkCults(secao)) continue;
-      secao.classList.add('jp-cults-painel');
+      // No Creality Cloud o botão do autor fica (sem a classe que o esconde): o nosso vem junto.
+      if (siteDe(linkCults(secao)) !== 'Creality Cloud') secao.classList.add('jp-cults-painel');
       secao.dataset.jpSite = siteDe(linkCults(secao));
       if (secao.querySelector('[data-jp-cults="botao"]')) continue;
       const nota = baixar.nextElementSibling;

@@ -4754,7 +4754,7 @@
     'Cults has no model with this name': 'O Cults não tem modelo com este nome',
     'Cults needs an API key: set CULTS_USER (your Cults user name) and CULTS_KEY (an API key made on Cults) in JusttPrint\'s environment': 'O Cults precisa de uma chave de API: ponha CULTS_USER (seu usuário no Cults) e CULTS_KEY (uma chave de API criada no Cults) no ambiente do JusttPrint',
     'Cults did not accept the API key: check CULTS_USER and CULTS_KEY': 'O Cults não aceitou a chave de API: confira CULTS_USER e CULTS_KEY',
-    'Not a MakerWorld or Cults model link': 'Não é link de modelo do MakerWorld nem do Cults',
+    'Not a MakerWorld, Creality Cloud, Cults or MakerOnline model link': 'Não é link de modelo do MakerWorld, do Creality Cloud, do Cults nem do MakerOnline',
     'Cults answered {0}': 'O Cults respondeu {0}',
 
     // ---------------------------------------------------------------- Creality Cloud e MakerOnline (suporte do fork)

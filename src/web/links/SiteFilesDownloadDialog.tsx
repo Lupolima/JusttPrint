@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, FilePlus2 } from 'lucide-react';
 import { callAction } from '../api';
 import { Button } from '../components/Button';
 import { Modal } from '../components/Overlay';
@@ -156,6 +156,20 @@ export function SiteFilesDownloadDialog() {
               }}
             >
               Show Models
+            </Button>
+          )}
+          {details?.site === 'creality' && (
+            // When the download cannot be done (no sign-in, a paid model, its limit): the files downloaded by hand, as for MakerWorld.
+            <Button
+              icon={FilePlus2}
+              id="jp-site-add-files"
+              disabled={busy}
+              onClick={() => {
+                setOpen(false);
+                window.openMakerWorldDownload?.(details);
+              }}
+            >
+              Add Downloaded Files…
             </Button>
           )}
           <Button onClick={close} disabled={busy}>

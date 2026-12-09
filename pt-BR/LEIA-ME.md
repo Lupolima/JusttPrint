@@ -29,3 +29,4 @@ Se o autor mudar o `index.html` ou o trecho que o `cults.js` troca, a montagem *
 - `testes/test_orca_plugin_ptbr.py`: o plugin traduzido continua Python válido, só o texto muda (árvores do Python e do JavaScript da página iguais com as strings apagadas), versão e nomes internos intactos, sem inglês visível. Precisa de python3 e node, na raiz do repositório: `python3 -I -m unittest discover -s pt-BR/testes -p "test_*.py"`.
 
 - `testes/listas-do-usuario.js`: as opções das listas de tags, títulos e autores não passam pelo tradutor. Sem servidor: `CHROME_PATH=/caminho/do/chrome node pt-BR/testes/listas-do-usuario.js` (precisa do `node_modules` da raiz, com o Playwright).
+- `testes/creality-botao.js`: no painel de um modelo do Creality Cloud o botão do autor continua e o "Adicionar arquivos baixados…" nosso vem junto, com a nota (no Cults o do autor segue escondido). Sem servidor: `CHROME_PATH=/caminho/do/chrome node pt-BR/testes/creality-botao.js`.

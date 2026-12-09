@@ -106,10 +106,12 @@ function makerWorldLink(url) {
   return link;
 }
 
-/** A model link whose files can be added by hand (Add Downloaded Files…): MakerWorld, or Cults and MakerOnline, which give no downloads. */
+/** A model link whose files can be added by hand (Add Downloaded Files…): MakerWorld, Creality Cloud (when its download fails), or Cults and MakerOnline, which give no downloads. */
 function manualLink(url) {
   const link = parseModelLink(url);
-  if (!link || !['makerworld', 'cults', 'makeronline'].includes(link.site)) throw new Error('Not a MakerWorld or Cults model link');
+  if (!link || !['makerworld', 'cults', 'creality', 'makeronline'].includes(link.site)) {
+    throw new Error('Not a MakerWorld, Creality Cloud, Cults or MakerOnline model link');
+  }
   return link;
 }
 
@@ -708,7 +710,7 @@ function addedByHandFolder(key, ctx) {
   const modelFolders = require('./model-folders');
   const rows = database.db
     .prepare(
-      "SELECT filePath, source FROM models WHERE filePath NOT LIKE 'url::%' AND (source LIKE '%makerworld.com%' OR source LIKE '%cults3d.com%' OR source LIKE '%makeronline.com%') ORDER BY id DESC"
+      "SELECT filePath, source FROM models WHERE filePath NOT LIKE 'url::%' AND (source LIKE '%makerworld.com%' OR source LIKE '%cults3d.com%' OR source LIKE '%crealitycloud.com%' OR source LIKE '%makeronline.com%') ORDER BY id DESC"
     )
     .all();
   for (const { filePath, source } of rows) {
