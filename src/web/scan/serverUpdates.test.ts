@@ -16,6 +16,8 @@ vi.mock('../filters/store', () => ({ filterActions: {} }));
 vi.mock('../api', () => ({ callAction: vi.fn(), settings: {} }));
 vi.mock('../components/FolderPicker', () => ({ pickFolder: vi.fn() }));
 vi.mock('../thumbnails/cache', () => ({ invalidateThumbnail: vi.fn() }));
+let pending = false;
+vi.mock('../thumbnails/cards', () => ({ setReloadPending: (value: boolean) => void (pending = value) }));
 vi.mock('../thumbnails/jobs', () => ({ startThumbnailJob: vi.fn() }));
 vi.mock('./stlHome', () => ({ stlHomeDirectories: vi.fn() }));
 vi.mock('../shell/routes', () => ({ navigate: vi.fn() }));
@@ -30,6 +32,7 @@ beforeEach(async () => {
     folderTree: { refresh: tree }
   };
   vi.resetModules();
+  pending = false;
   await import('./scan');
 });
 afterEach(() => {
@@ -94,5 +97,52 @@ describe('the library views after server events', () => {
     treeDone();
     await vi.advanceTimersByTimeAsync(40000);
     expect(tree).toHaveBeenCalledTimes(2);
+  });
+
+  it('cards render nothing between an event and the end of its reload', async () => {
+    handlers['refresh-grid']();
+    expect(pending).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pending).toBe(false);
+    // Within the quiet gap the grid is out of date for up to 4 s.
+    handlers['refresh-grid']();
+    await vi.advanceTimersByTimeAsync(3900);
+    expect(runSearch).toHaveBeenCalledTimes(1);
+    expect(pending).toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(runSearch).toHaveBeenCalledTimes(2);
+    expect(pending).toBe(false);
+  });
+
+  it('a filament change does not hold the cards', () => {
+    handlers['filament-check-changed']();
+    expect(pending).toBe(false);
+  });
+
+  it('a reload that fails lets the cards render again', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    runSearch.mockRejectedValueOnce(new Error('boom'));
+    handlers['refresh-grid']();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pending).toBe(false);
+    quiet.mockRestore();
+  });
+
+  it('an event during a reload holds the cards for one more reload, not for as long as events keep coming', async () => {
+    const finish: (() => void)[] = [];
+    const slow = () => new Promise<void>((resolve) => finish.push(resolve));
+    runSearch.mockImplementationOnce(slow).mockImplementationOnce(slow);
+    handlers['refresh-grid']();
+    await vi.advanceTimersByTimeAsync(0);
+    handlers['refresh-grid']();
+    finish.shift()!();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(pending).toBe(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(runSearch).toHaveBeenCalledTimes(2);
+    handlers['refresh-grid']();
+    finish.shift()!();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(pending).toBe(false);
   });
 });

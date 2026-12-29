@@ -13,6 +13,7 @@ import { filterActions } from '../filters/store';
 import { onServerEvent, showMessage } from '../page';
 import { pickFolder } from '../components/FolderPicker';
 import { invalidateThumbnail } from '../thumbnails/cache';
+import { setReloadPending } from '../thumbnails/cards';
 import { startThumbnailJob } from '../thumbnails/jobs';
 import { stlHomeDirectories } from './stlHome';
 import { navigate } from '../shell/routes';
@@ -188,15 +189,24 @@ if (typeof window !== 'undefined') {
   // A download or a thumbnail job sends these many times in a row: the options, the folder tree and
   // the grid are asked for once per burst (and once more after it), never twice at the same time.
   // The next one also waits for the grid's last page: a reload started over a half-loaded grid would ask for it all again.
-  const reloadAfterServerUpdate = coalesced(() =>
-    refreshLibraryViews()
+  // Cards render nothing between the event and its reload. An event that came during a reload keeps
+  // them waiting for the next one, but only once: a long run of events must not hold them for good.
+  let changedSince = false;
+  let heldOver = false;
+  const reloadAfterServerUpdate = coalesced(async () => {
+    changedSince = false;
+    await refreshLibraryViews()
       .then(searchSettled)
-      .catch((error) => console.error('Error refreshing after a server update:', error))
-  );
+      .catch((error) => console.error('Error refreshing after a server update:', error));
+    heldOver = changedSince && !heldOver;
+    if (!heldOver) setReloadPending(false);
+  });
   // The server scanned STL Home or finished a thumbnail job.
   onServerEvent('refresh-grid', () => {
     if (progress) return;
     invalidateThumbnail();
+    changedSince = true;
+    setReloadPending(true);
     reloadAfterServerUpdate();
   });
   // Plates' filament read, or spools changed in another browser: the cards' Ready to print badges.

@@ -10,7 +10,7 @@ import {
   type MouseEvent as ReactMouseEvent
 } from 'react';
 import { cachedThumbnail, fetchPrimaryThumbnail, isImageOnlyMiss } from '../thumbnails/cache';
-import { loadAllThumbnails, queueCardThumbnail, setDefaultThumbnail, thumbnailQueue } from '../thumbnails/cards';
+import { loadAllThumbnails, queueCardThumbnail, setDefaultThumbnail } from '../thumbnails/cards';
 import { extensionOf, isFailurePlaceholder, typedPlaceholder } from '../thumbnails/formats';
 import { isStoredPicture } from '../thumbnails/pictures';
 import { cardPreviewHeight, type GridModel, type GridView } from './layout';
@@ -154,7 +154,7 @@ function useThumbnail(host: CardHost, model: GridModel, view: GridView, priority
 
   // No image at all: queue a render in this browser (deduplicated, reprioritized on scroll).
   useEffect(() => {
-    if (!container || current || flagged || imageOnlyMiss || thumbnailQueue.paused) return;
+    if (!container || current || flagged || imageOnlyMiss) return;
     queueCardThumbnail(model, container, priority);
   });
 

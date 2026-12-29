@@ -36,10 +36,46 @@ export const thumbnailQueue = new RenderQueue<Made>({
   onDrop: redrawSoon
 });
 
+let bulkJobActive = false;
+let reloadPending = false;
+/** A card wanted a render while a reload was pending: the grid is drawn again after it. */
+let skipped = false;
+let retries: (() => void)[] = [];
+
+function applyPause() {
+  thumbnailQueue.paused = bulkJobActive || reloadPending;
+  if (thumbnailQueue.paused) return;
+  thumbnailQueue.pump();
+  if (skipped) redrawSoon();
+  skipped = false;
+  for (const retry of retries.splice(0)) retry();
+}
+
 /** The server's bulk thumbnail job runs (or this page is its worker): no card renders meanwhile. */
 export function setBulkJobActive(active: boolean) {
-  thumbnailQueue.paused = active;
-  if (!active) thumbnailQueue.pump();
+  bulkJobActive = active;
+  applyPause();
+}
+
+/**
+ * The library changed on the server and the grid has not reloaded yet (scan/scan.ts joins the
+ * reloads): a card without an image may have one by now, or its model may be gone. No renders until then.
+ */
+export function setReloadPending(pending: boolean) {
+  reloadPending = pending;
+  applyPause();
+}
+
+/**
+ * Whether a card must not render now. When a reload is awaited, the grid is drawn again after it;
+ * `retry` runs first, for a card that a redraw alone does not make ask again (group cards).
+ */
+export function cardRendersPaused(retry?: () => void): boolean {
+  if (reloadPending) {
+    skipped = true;
+    if (retry) retries.push(retry);
+  }
+  return thumbnailQueue.paused;
 }
 
 /** Fewer parallel WebGL renders on the server's GPU (NVIDIA most of all). */
@@ -99,7 +135,7 @@ async function cardRendered(model: CardModel, { image: thumbnail }: Made) {
 
 /** Queue a render for a card. `slot` is an empty element in the card: the job follows it. */
 export function queueCardThumbnail(model: CardModel, slot: HTMLElement, priority: number) {
-  if (thumbnailQueue.paused || !model?.filePath || !slot || model.hasThumbnail || isImageOnlyMiss(model.filePath)) return;
+  if (!model?.filePath || !slot || model.hasThumbnail || isImageOnlyMiss(model.filePath) || cardRendersPaused()) return;
   const queued = thumbnailQueue.find(model.filePath);
   if (queued) {
     queued.element = slot;
