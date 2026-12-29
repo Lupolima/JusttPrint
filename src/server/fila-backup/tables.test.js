@@ -241,6 +241,19 @@ test('saveLists trims before filtering # and blanks, and drops bad ignore entrie
   assert.deepStrictEqual(lists.ignorar, [{ link: 'https://makerworld.com/en/models/900010', comentario: 'ok' }]);
 });
 
+test('parseCollectionLine: the link alone, or with the library collection its downloads go into', () => {
+  const link = 'https://makerworld.com/pt/collections/910001-exemplo';
+  assert.deepStrictEqual(tables.parseCollectionLine(link), { link, destino: null });
+  for (const line of [`${link} -> Minha coleção`, `${link}->Minha coleção`, `${link}  ->   Minha coleção  `])
+    assert.deepStrictEqual(tables.parseCollectionLine(line), { link, destino: 'Minha coleção' }, line);
+  assert.deepStrictEqual(tables.parseCollectionLine(`${link} -> A -> B`), { link, destino: 'A -> B' });
+  // no name after the arrow: not a destination (the page refuses the line)
+  assert.deepStrictEqual(tables.parseCollectionLine(`${link} -> `), { link: `${link} -> `, destino: null });
+  // the whole line is what is stored and shown again
+  const db = newDb();
+  assert.deepStrictEqual(tables.saveLists(db, { colecoes: [`${link} -> Minha coleção`], ignorar: [] }).colecoes, [`${link} -> Minha coleção`]);
+});
+
 test('setRunTimes with null removes the value instead of storing the text null', () => {
   const db = newDb();
   tables.setRunTimes(db, { proxima: 1000, ultimaInicio: 500 });

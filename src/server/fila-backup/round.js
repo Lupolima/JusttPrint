@@ -397,15 +397,17 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
    * as its source. Never throws: a failure is logged and the round goes on. No stop is
    * checked inside it, so a collection is never written half.
    * Only a MakerWorld collection with its real name (makerWorldCollectionName); others are logged.
+   * A list line with a destination ("link -> Name") goes into that collection, whatever the list is.
    * @param {any} conta the panel line
    * @param {string} title the list's title, as link-lists.js gives it
+   * @param {string | null} destino the collection named in the list line
    * @param {{ link: string, filePath: string | null }[]} downloaded what was downloaded for it in this round
    */
-  const organize = async (conta, title, downloaded) => {
+  const organize = async (conta, title, destino, downloaded) => {
     conta.organizados = 0;
     if (!downloaded.length) return; // nothing new: nothing to read, write or say
     try {
-      const found = makerWorldCollectionName(conta.link, title);
+      const found = destino ? { name: destino } : makerWorldCollectionName(conta.link, title);
       if (!('name' in found)) {
         const why = found.why === 'tipo' ? 'não é uma coleção do MakerWorld' : 'o MakerWorld não deu o nome da coleção';
         say(`${conta.titulo}: ${why}; os modelos não foram colocados em coleção`);
@@ -480,8 +482,9 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
     publish({ minhas });
 
     // The queued collections, in list order (script:287-341).
-    for (const colecao of lists.colecoes) {
+    for (const linhaDaLista of lists.colecoes) {
       checkStop();
+      const { link: colecao, destino } = tables.parseCollectionLine(linhaDaLista);
       /** @type {{ title?: string, links?: string[] }} */
       let lista;
       try {
@@ -537,7 +540,7 @@ async function runRound({ db, actions, clock, log, writeStateFile, shouldStop })
         // also when the round ends in this collection (limit, robot check, stop): what it downloaded goes in
         const downloaded = justDownloaded;
         justDownloaded = null;
-        if (organizar) await organize(conta, rawTitle, downloaded);
+        if (organizar) await organize(conta, rawTitle, destino, downloaded);
       }
     }
 

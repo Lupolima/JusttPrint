@@ -1251,6 +1251,33 @@ test('R-organizar: only a MakerWorld collection with its real name — not a des
   );
 });
 
+test('R-organizar: a list line with "-> Name" goes into that collection; the site is asked for the link alone', async () => {
+  const DESIGNER = 'https://makerworld.com/en/@fulano';
+  const w = setup({
+    organizar: true,
+    colecoes: [`${COL(1)} -> Minha coleção`, COL(2), `${DESIGNER} -> Do Fulano`, `${COL(4)} -> Minha coleção`],
+    remote: {
+      [COL(1)]: { title: 'Collection "Exemplo 1" by Fulano', links: [M(1)] },
+      [COL(2)]: { title: 'Collection "Exemplo 2" by Fulano', links: [M(2)] },
+      [DESIGNER]: { title: 'Models by Fulano', links: [M(3)] },
+      [COL(4)]: new Error('private')
+    },
+    library: { [M(1)]: 'url::' + M(1), [M(2)]: 'url::' + M(2), [M(3)]: 'url::' + M(3) }
+  });
+  assert.strictEqual((await w.run()).fim, 'fim');
+  assert.deepStrictEqual(
+    w.callsOf('placeInCollection').map((c) => c.arg.name),
+    ['Minha coleção', 'Exemplo 2', 'Do Fulano']
+  );
+  const painel = /** @type {any} */ (tables.readState(w.db)).painel;
+  assert.deepStrictEqual(
+    painel.colecoes.map((/** @type {any} */ c) => c.link),
+    [COL(1), COL(2), DESIGNER, COL(4)],
+    'the panel has the links, without the destination'
+  );
+  assert.strictEqual(painel.colecoes[0].titulo, 'Exemplo 1', 'the line keeps its MakerWorld name');
+});
+
 test('R-organizar: the site comes from the link, not the title; a name with " by " inside stays whole', async () => {
   const PRINTABLES = 'https://www.printables.com/@fulano_123/collections/456';
   const w = setup({

@@ -155,6 +155,17 @@ function setRunTimes(db, { proxima, ultimaInicio }) {
 }
 
 /**
+ * One line of the collection list: the link, and after "->" the library collection its downloads go
+ * into (the `organizar` setting) in place of the one with its MakerWorld name. A link has no spaces.
+ * @param {string} line
+ * @returns {{ link: string, destino: string | null }}
+ */
+function parseCollectionLine(line) {
+  const m = /^(\S+?)\s*->\s*(.*\S)\s*$/.exec(line);
+  return m ? { link: m[1], destino: m[2] } : { link: line, destino: null };
+}
+
+/**
  * @param {import('better-sqlite3').Database} db
  * @returns {{ colecoes: string[], ignorar: { link: string, comentario: string }[], soStl: string[] }}
  */
@@ -331,6 +342,7 @@ function writeState(db, partial) {
 }
 
 module.exports = {
+  parseCollectionLine,
   ensureTables,
   readConfig,
   saveConfig,

@@ -449,8 +449,13 @@
   // Uma linha da lista de coleções serve? Mesma regra do servidor (parseListLink, parte do
   // MakerWorld): coleção (makerworld.com/en/collections/123) ou designer (makerworld.com/en/@nome).
   // Importa conferir aqui: um link que o servidor não reconhece derruba a rodada inteira.
+  // Depois do link pode vir "-> Nome": a coleção da biblioteca que recebe os modelos (parseCollectionLine).
   function linkDeLista(linha) {
-    let t = linha.trim().replace(/[)\]>.,;'"]+$/, '');
+    const seta = /^(\S+?)\s*->\s*(.*\S)\s*$/.exec(linha);
+    if (seta && seta[2].length > 120) return false;     // MAX_NAME das coleções (src/core/collections.js)
+    // Sobrou espaço ou seta: "link ->" sem nome ou seta escrita de outro jeito. O servidor ignoraria o destino calado.
+    if (/\s|->|→/.test((seta ? seta[1] : linha).trim())) return false;
+    let t = (seta ? seta[1] : linha).trim().replace(/[)\]>.,;'"]+$/, '');
     if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(t)) t = 'https://' + t;
     let u;
     try { u = new URL(t); } catch (_) { return false; }
@@ -487,7 +492,7 @@
     botao.addEventListener('click', async () => {
       const errada = linhasDe(colecoes.value).find((linha) => !linkDeLista(linha.texto));
       if (errada) {
-        avisoListas = { tipo: 'erro', texto: `Linha ${errada.n} das coleções não é um link de coleção nem de designer do MakerWorld: ${errada.texto}` };
+        avisoListas = { tipo: 'erro', texto: `Linha ${errada.n} das coleções não é um link de coleção nem de designer do MakerWorld (com ou sem "-> Nome da coleção", até 120 letras): ${errada.texto}` };
         rascListas = { colecoes: colecoes.value, ignorar: ignorar.value };
       } else {
         const dados = {
@@ -505,7 +510,7 @@
     const stl = l.soStl || [];
     const bloco = el('details', { class: 'jp-fila__listas' },
       el('summary', {}, 'Listas'),
-      el('label', { for: 'jp-fila-colecoes' }, 'Coleções da fila (uma por linha, na ordem; linhas que começam com # são ignoradas e não são guardadas)'), colecoes,
+      el('label', { for: 'jp-fila-colecoes' }, 'Coleções da fila (uma por linha, na ordem; linhas que começam com # são ignoradas e não são guardadas). Para juntar numa coleção sua, ponha o nome depois do link: link -> Nome da coleção (vale com "Colocar os modelos na coleção" ligado)'), colecoes,
       el('label', { for: 'jp-fila-ignorar' }, 'Não completar (um link por linha; o resto da linha é comentário)'), ignorar,
       el('p', { class: 'jp-fila__acoes' }, botao, ' ', lembrete, ' ', aviso(avisoListas, 'jp-fila__aviso-listas')),
       // Só a contagem: os links que ainda faltam baixar à mão já aparecem na lista abaixo das coleções.
