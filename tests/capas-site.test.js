@@ -251,6 +251,8 @@ async function main() {
   assert.deepStrictEqual(images(auto), ['a.jpg', 'b.jpg'], 'the next folder is not started');
 
   // --- Apply (the rest) ---
+  // The pause is between the downloads of one run: the stopped run's download does not count.
+  starts.length = 0;
   const applied = await capas.run({ ...options, aplicar: true });
   assert.strictEqual(most, 1, 'one download at a time');
   const gaps = starts.slice(1).map((t, i) => t - starts[i]);
