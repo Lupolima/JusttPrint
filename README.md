@@ -1,5 +1,9 @@
 # JusttPrint
 
+> **Esta é a branch `pontes`: uma versão modificada do [JusttPrint](https://github.com/ngolston/JusttPrint), com português do Brasil e outras mudanças.** Para instalar esta versão, siga [pt-BR/INSTALAR.md](pt-BR/INSTALAR.md). O resto deste README é do projeto original: a imagem `ace2123/justtprint` citada abaixo não tem estas mudanças.
+>
+> *This is a modified version of JusttPrint. The install steps below give you the original one; to install this one, see [pt-BR/INSTALAR.md](pt-BR/INSTALAR.md) (in Portuguese).*
+
 <img src="docs/images/logo-wordmark.png" alt="JusttPrint: your 3D printing library" width="560">
 
 **Version 10.22.0**
