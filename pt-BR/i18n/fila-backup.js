@@ -602,7 +602,7 @@
   // (shell/nav.ts). Se o React redesenhar a lista e o item sumir ou sair do lugar, o vigia
   // (MutationObserver no fim) o põe de volta.
   // Ícone: "cloud-download" do Lucide, o mesmo pacote de ícones do autor, em SVG direto.
-  const ICONE = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 13v8l-4-4"/><path d="m12 21 4-4"/><path d="M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284"/></svg>';
+  const ICONE = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 13v8l-4-4"/><path d="m12 21 4-4"/><path d="M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284"/></svg>';
 
   function menu() {
     const lista = document.querySelector('#jp-sidebar ul.jp-nav__list');
