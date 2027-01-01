@@ -18,8 +18,8 @@
 < "Enter your JusttPrint server address in Settings"
 > "Digite o endereço do seu servidor JusttPrint em Configurações"
 
-< "Enter a JusttPrint API key in Settings (in JusttPrint: Settings, Authentication, API keys)"
-> "Digite uma chave de API do JusttPrint em Configurações (no JusttPrint: Configurações, Autenticação, Chaves de API)"
+< "Enter a JusttPrint API key in Settings (in JusttPrint: Settings, My Account, Sign-in & security)"
+> "Digite uma chave de API do JusttPrint em Configurações (no JusttPrint: Configurações, Minha conta, Login e segurança)"
 
 < Could not reach JusttPrint at {self.server}: {error}
 > Não foi possível acessar o JusttPrint em {self.server}: {error}
@@ -260,8 +260,8 @@ x 3
 < <label class="field" for="key">API key</label>
 > <label class="field" for="key">Chave de API</label>
 
-< In JusttPrint: Settings, Authentication, API keys. Make an Editor key to send files back.
-> No JusttPrint: Configurações, Autenticação, Chaves de API. Crie uma chave de Editor para enviar arquivos de volta.
+< In JusttPrint: Settings, My Account, Sign-in & security. Make an Editor key to send files back.
+> No JusttPrint: Configurações, Minha conta, Login e segurança. Crie uma chave de Editor para enviar arquivos de volta.
 
 < <label class="field" for="folder">Folder you export sliced files to</label>
 > <label class="field" for="folder">Pasta para onde você exporta os arquivos fatiados</label>
