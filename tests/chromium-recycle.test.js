@@ -58,8 +58,10 @@ async function main() {
   console.warn = (...args) => warnings.push(args.join(' '));
   let mb = 800;
   const calls = [];
+  let drew = true;
   const worker = {
     memoryMb: () => mb,
+    drewSome: () => drew,
     stopJob: () => calls.push('stop'),
     restart: () => calls.push('restart'),
     resume: () => calls.push('resume'),
@@ -70,6 +72,11 @@ async function main() {
   mb = 1200;
   recycle.onProgress(worker, 1);
   assert.deepStrictEqual(calls, [], 'not looked at again within CHECK_MS');
+  recycle.state.checkedAt = 0;
+  drew = false;
+  recycle.onProgress(worker, 1);
+  assert.deepStrictEqual(calls, [], 'nothing drawn yet (a model that fails): on to the next model');
+  drew = true;
   recycle.state.checkedAt = 0;
   recycle.onProgress(worker, 1);
   assert.deepStrictEqual(calls, ['stop']);
@@ -110,6 +117,9 @@ async function main() {
   let ready = true;
   let restarts = 0;
   let memory = 400;
+  let missing = 9; // models without a thumbnail
+  require('../src/core/database').db = /** @type {any} */ ({ prepare: () => ({ all: () => Array(missing).fill({}), get: () => undefined, run: () => ({}) }) });
+  require('../src/server/model-folders').onlyCoverSql = () => '';
   thumbnailWorker.ready = () => ready;
   thumbnailWorker.send = (channel, payload) => sent.push([channel, payload && payload.mode]);
   thumbnailWorker.restart = () => {
@@ -131,6 +141,10 @@ async function main() {
     await handler('report-server-thumbnail-progress')({}, { jobId, processed: 1, total: 9 });
     assert.deepStrictEqual(sent.length, 1, 'under the limit: the job goes on');
     memory = recycle.LIMIT_MB + 1;
+    recycle.state.checkedAt = 0;
+    await handler('report-server-thumbnail-progress')({}, { jobId, processed: 1, total: 9 });
+    assert.deepStrictEqual(sent.length, 1, 'nothing drawn yet: the job goes on');
+    missing = 8;
     recycle.state.checkedAt = 0;
     await handler('report-server-thumbnail-progress')({}, { jobId, processed: 2, total: 9 });
     assert.deepStrictEqual(sent[1], ['cancel-server-thumbnail-job', undefined], 'past the limit: the job stops after this model');

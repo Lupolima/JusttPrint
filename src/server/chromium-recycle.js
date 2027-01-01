@@ -15,6 +15,8 @@
  *   drawn yet (thumbnail-job-watch.js refused/takeWanted: it starts when the worker is back).
  *   A Regenerate All empties every thumbnail when it starts, so the rest of it is that same
  *   Generate Missing.
+ *   Only after this job drew something (`drewSome`): a model that fails stays without a thumbnail and
+ *   comes first again the next time, so one that fails and takes all the memory would restart it for ever.
  * Only on Linux (it reads /proc); elsewhere nothing is restarted.
  */
 
@@ -74,7 +76,7 @@ function overLimit(memoryMb, limitMb = LIMIT_MB) {
 
 /**
  * Job `jobId` reported progress. Past the limit (once a job): asks the job to stop after this model.
- * @param {{ memoryMb: () => number | null, stopJob: () => void, limitMb?: number }} worker
+ * @param {{ memoryMb: () => number | null, drewSome: () => boolean, stopJob: () => void, limitMb?: number }} worker
  * @param {number} jobId
  */
 function onProgress(worker, jobId) {
@@ -82,7 +84,7 @@ function onProgress(worker, jobId) {
   const now = Date.now();
   if (now - state.checkedAt < CHECK_MS) return;
   state.checkedAt = now;
-  if (!overLimit(worker.memoryMb, worker.limitMb)) return;
+  if (!overLimit(worker.memoryMb, worker.limitMb) || !worker.drewSome()) return;
   state.stoppingJob = jobId;
   console.warn(
     `[Thumbnail worker] Chromium holds more than ${worker.limitMb || LIMIT_MB} MB: the thumbnail job stops after this model and goes on in a new Chromium`

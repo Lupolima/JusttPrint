@@ -12,9 +12,13 @@ const gridThumbnails = require('../grid-thumbnails');
 const jobWatch = require('../thumbnail-job-watch');
 const chromiumRecycle = require('../chromium-recycle');
 
+/** How many models had no thumbnail when the running job began. */
+let missingBefore = 0;
+
 /** What chromium-recycle.js needs to start Chromium again when it holds too much memory. */
 const recycleWorker = {
   memoryMb: () => thumbnailWorker.memoryMb(),
+  drewSome: () => modelsWithoutThumbnails().length < missingBefore,
   stopJob: () => thumbnailWorker.send('cancel-server-thumbnail-job'),
   restart: () => thumbnailWorker.restart(),
   resume: () => jobWatch.refused('[Thumbnail worker]')
@@ -87,6 +91,7 @@ async function startServerThumbnailJobInternal(mode) {
     if (jobMode === 'all') {
       database.db.prepare('UPDATE models SET thumbnail = NULL').run();
     }
+    missingBefore = modelsWithoutThumbnails().length;
     thumbnailWorker.send('run-server-thumbnail-job', { mode: jobMode, jobId });
     broadcastThumbnailJobEvent('thumbnail-job-progress', {
       phase: jobMode === 'all' ? 'Starting regeneration on the JusttPrint backend...' : 'Starting generation on the JusttPrint backend...',
@@ -433,18 +438,21 @@ ipcMain.handle('delete-thumbnail', async (event, filePath, index) => {
   }
 });
 
+/** Also files whose only picture is their model folder's cover: they get a 3D render of their own. */
+function modelsWithoutThumbnails() {
+  return database.db
+    .prepare(
+      `
+      SELECT filePath FROM models WHERE has_thumb = 0 ${require('../model-folders').onlyCoverSql()}
+    `
+    )
+    .all();
+}
+
 // Add or update this function to get models without thumbnails
 ipcMain.handle('get-models-without-thumbnails', async () => {
   try {
-    // Also files whose only picture is their model folder's cover: they get a 3D render of their own.
-    const modelsWithoutThumbnails = database.db
-      .prepare(
-        `
-      SELECT filePath FROM models WHERE has_thumb = 0 ${require('../model-folders').onlyCoverSql()}
-    `
-      )
-      .all();
-    return modelsWithoutThumbnails;
+    return modelsWithoutThumbnails();
   } catch (error) {
     console.error('Error fetching models without thumbnails:', error);
     return [];
