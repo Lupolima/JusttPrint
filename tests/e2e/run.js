@@ -60,26 +60,18 @@ function check(name, ok, detail = '') {
   }
 }
 
-// The sidebar (src/web/shell/Sidebar.tsx): five rows; Models, Printing and Settings have a fly-out menu.
-const navRow = (label) => `#jp-sidebar .jp-nav__row[title="${label}"]`;
-const flyItem = (label) => `#jp-nav-flyout .jp-nav-flyout__item:has(.jp-nav-flyout__label:text-is("${label}"))`;
-/** Opens a row's fly-out menu (a click on Models, Printing or Settings) and picks a page in it: Models › Tags. */
-async function navMenu(page, parent, child, { tap = false } = {}) {
-  await (tap ? page.tap(navRow(parent)) : page.click(navRow(parent)));
-  await (tap ? page.tap(flyItem(child)) : page.click(flyItem(child)));
+// The sidebar (src/web/shell/Sidebar.tsx): a row for every page, under the headings Library and Printing.
+const navRow = (label) => `#jp-sidebar .jp-nav__row[data-nav="${label}"]`;
+/** Opens a page from the sidebar. */
+async function goTo(page, label, { tap = false } = {}) {
+  await (tap ? page.tap(navRow(label)) : page.click(navRow(label)));
 }
-/** Opens a sidebar entry's page: Home and Filament directly, the others from their menu. */
-async function goTo(page, label) {
-  const fromMenu = { Models: 'All Models', Printing: 'Printers', Settings: 'All Settings' }[label];
-  if (fromMenu) await navMenu(page, label, fromMenu);
-  else await page.click(navRow(label));
-}
-/** The pages in a row's fly-out menu (closed again after). */
-async function navMenuLabels(page, parent) {
-  await page.click(navRow(parent));
-  const labels = await page.$$eval('#jp-nav-flyout .jp-nav-flyout__label', (list) => list.map((el) => el.textContent));
-  await page.keyboard.press('Escape');
-  return labels;
+/** The sidebar's pages, in order. */
+const navLabels = (page) => page.$$eval('#jp-sidebar .jp-nav__row', (list) => list.map((el) => el.dataset.nav));
+/** Opens one of the Filament page's Tools (Filaments, Places, QR Labels, Export, Widgets). */
+async function filamentTool(page, selector) {
+  await page.click('#jp-filament-tools');
+  await page.click(selector);
 }
 /** Runs one of the Models page's Tools (Organize, Scan Library, AI Tagging); opens the Models page first. */
 async function modelTool(page, label) {
@@ -89,10 +81,14 @@ async function modelTool(page, label) {
 }
 /** The Tools menu's entries on the Models page ([] without the button). */
 async function toolLabels(page) {
-  if (await page.isVisible('.jp-page')) await goTo(page, 'Models');
+  if (await page.isVisible('.jp-page')) {
+    await goTo(page, 'Models');
+    // The library is hidden until the page over it has closed.
+    await page.waitForSelector('.jp-page', { state: 'detached', timeout: 10000 });
+  }
   if (!(await page.isVisible('#jp-tools-button').catch(() => false))) return [];
   await page.click('#jp-tools-button');
-  const labels = await page.$$eval('.jp-menu [role="menuitem"]', (list) => list.map((el) => el.textContent.trim()));
+  const labels = await page.$$eval('.jp-menu [role="menuitem"] .jp-menu__label', (list) => list.map((el) => el.textContent.trim()));
   await page.keyboard.press('Escape');
   return labels;
 }
@@ -1156,7 +1152,7 @@ async function browserChecks(base, wsUrl, session) {
     await page.click('#jp-topbar-add-button');
     check(
       'Add New Model offers Upload and Add Links',
-      (await page.locator('.jp-topbar [role=menu] [role=menuitem]').allTextContents()).map((t) => t.trim()).join('|') === 'Upload|Add Links'
+      (await page.locator('.jp-topbar [role=menu] [role=menuitem] .jp-menu__label').allTextContents()).map((t) => t.trim()).join('|') === 'Upload|Add Links'
     );
     await page.keyboard.press('Escape');
     // Home dashboard (React, src/web/pages/HomeDashboard.tsx): the app opens on it, above the library.
@@ -2175,7 +2171,7 @@ async function browserChecks(base, wsUrl, session) {
         'Scan a Folder opens Choose Folder: a typed path lists its folders, a click opens one, a system folder is refused, Cancel scans nothing',
         !!scanPicker && pickerListed && pickerOpened && pickerRefused && !(await page.isVisible('dialog.jp-folder-picker[open]'))
       );
-      await runSetting('View Entire Library');
+      await modelTool(page, 'View Entire Library');
       check(
         'View Entire Library leaves the folder',
         await page
@@ -2347,7 +2343,7 @@ async function browserChecks(base, wsUrl, session) {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(300);
       check('Escape clears the selection', (await selectedPaths()).length === 0 && !(await page.isVisible('#multi-edit-panel')));
-      await runSetting('Print Roulette');
+      await modelTool(page, 'Print Roulette');
       const rouletteDone = await page
         .waitForSelector('dialog[id^="browser-message-"][open]:has-text("Print Roulette") button', { timeout: 20000 })
         .catch(() => null);
@@ -2551,6 +2547,7 @@ async function browserChecks(base, wsUrl, session) {
           await page.evaluate(() => ({ selected: window.selection.size, highlighted: document.querySelectorAll('.file-grid .file-item.selected').length }))
         )
       );
+      await page.click('#multi-more summary');
       await page.click('#multi-designer-add');
       const multiPrompt = await page.waitForSelector('dialog.browser-input-dialog[open] input', { timeout: 10000 }).catch(() => null);
       if (multiPrompt) {
@@ -3138,12 +3135,12 @@ async function browserChecks(base, wsUrl, session) {
           ).catch(() => false);
         const undoLine = await page.waitForSelector('#metadata-editor-undo', { timeout: 10000 }).catch(() => null);
         if (undoLine) await undoLine.click();
-        check('Metadata Editor undoes clearing a designer', !!undoLine && (await designerIs('New Designer', 'clear undone')) === true);
+        check('Metadata Manager undoes clearing a designer', !!undoLine && (await designerIs('New Designer', 'clear undone')) === true);
         const undoRename = await page
           .waitForSelector('#metadata-editor-dialog .metadata-editor-undo:has-text("Renamed")', { timeout: 10000 })
           .catch(() => null);
         if (undoRename) await page.click('#metadata-editor-undo');
-        check('Metadata Editor undoes a rename', !!undoRename && (await designerIs('Old Designer', 'rename undone')) === true);
+        check('Metadata Manager undoes a rename', !!undoRename && (await designerIs('Old Designer', 'rename undone')) === true);
         check(
           'the Metadata Editor list shows the undone name',
           !!(await page.waitForSelector('#metadata-editor-dialog .metadata-item:has-text("Old Designer")', { timeout: 10000 }).catch(() => null))
@@ -3270,7 +3267,7 @@ async function browserChecks(base, wsUrl, session) {
 
     // Tags page (React, src/web/pages/TagsPage.tsx): create, rename, merge, show models, delete.
     const tagNamesNow = async () => ((await invoke(base, session, 'get-all-tags')).result || []).map((t) => t.name);
-    await navMenu(page, 'Models', 'Tags');
+    await goTo(page, 'Tags');
     await page.fill('#jp-new-tag', 'e2e-page-tag');
     await page.click('.jp-tags__create button[type=submit]');
     const pageTagRow = (name) => `.jp-tag-row[data-tag-name="${name}"]`;
@@ -3298,7 +3295,7 @@ async function browserChecks(base, wsUrl, session) {
     await invoke(base, session, 'update-models-batch', [[{ filePath: taggedModel, tags: ['e2e-page-other'] }]]);
     // Made through the API, not this page: open the page again to read them.
     await goTo(page, 'Models');
-    await navMenu(page, 'Models', 'Tags');
+    await goTo(page, 'Tags');
     await page.waitForSelector(`${pageTagRow('e2e-page-other')} :text("1 model")`, { timeout: 10000 }).catch(() => {});
     await page.click(`${pageTagRow('e2e-page-renamed')} button[aria-label^="Rename"]`);
     await page.fill(`${pageTagRow('e2e-page-renamed')} .jp-tag-row__input`, 'E2E-PAGE-OTHER');
@@ -3339,7 +3336,7 @@ async function browserChecks(base, wsUrl, session) {
           ))
     );
     await page.evaluate(() => window.clearAllLibraryFilters());
-    await navMenu(page, 'Models', 'Tags');
+    await goTo(page, 'Tags');
     await page.click(`${pageTagRow(mergedName)} button[aria-label^="Delete"]`);
     const deleteTagAsk = await page
       .waitForSelector('dialog[id^="browser-message-"][open]:has-text("Delete Tag") button:text-is("Yes")', { timeout: 10000 })
@@ -3409,6 +3406,7 @@ async function browserChecks(base, wsUrl, session) {
     check('Printer Manager opens', await page.isVisible('#printer-management-dialog'));
     await page.click('#printer-toggle-add-btn');
     await page.fill('#printer-form-nickname', 'E2E Voron');
+    await page.click('#printer-form-more summary');
     await page.selectOption('#printer-form-firmware', 'Marlin');
     check('choosing non-Klipper firmware unticks Klipper', !(await page.isChecked('#printer-form-klipper')));
     await page.fill('#printer-form-web-url', 'voron.local');
@@ -3491,7 +3489,7 @@ async function browserChecks(base, wsUrl, session) {
         notes: null
       }
     ]);
-    await goTo(page, 'Printing');
+    await goTo(page, 'Printers');
     const pageCard = '.jp-printer-card:has-text("E2E Page Printer")';
     check(
       'the Printers page lists the printer with its maintenance due',
@@ -3574,29 +3572,19 @@ async function browserChecks(base, wsUrl, session) {
         (await page.isVisible('.jp-page h1:text-is("Settings")')) &&
         (await page.getAttribute('.jp-sidebar .jp-nav__row:has-text("Settings")', 'aria-current')) === 'page'
     );
-    // The rail (src/web/shell/Sidebar.tsx): › opens a fly-out menu, Escape closes it and gives the focus back.
-    const sidebarRows = await page.$$eval('#jp-sidebar .jp-nav__row', (list) => list.map((el) => el.getAttribute('title')));
-    const beforeMenu = page.url();
-    const modelsMenu = await navMenuLabels(page, 'Models');
-    // A click on Models opens only its menu: the page stays.
-    const menuOnly = page.url() === beforeMenu;
-    const escapeBack = await page.evaluate(
-      () => !document.querySelector('#jp-nav-flyout') && !!document.activeElement?.matches('.jp-nav__row[title="Models"]')
-    );
-    await navMenu(page, 'Models', 'Collections');
+    // The sidebar (src/web/shell/Sidebar.tsx): every page is one click away, and marked while open.
+    const sidebarRows = await navLabels(page);
+    await goTo(page, 'Collections');
     await page.waitForSelector('.jp-page h1:text-is("Collections")', { timeout: 10000 }).catch(() => {});
-    const hint = await page.textContent('#jp-sidebar .jp-nav__item.is-active .jp-nav__hint').catch(() => '');
+    const marked = await page.$$eval('#jp-sidebar .jp-nav__row[aria-current="page"]', (list) => list.map((el) => el.dataset.nav));
     check(
-      'the sidebar has five rows, a click on Models opens only its menu, and a page of it shows under Models',
-      JSON.stringify(sidebarRows) === JSON.stringify(['Home', 'Models', 'Filament', 'Printing', 'Settings']) &&
-        JSON.stringify(modelsMenu) === JSON.stringify(['All Models', 'Collections', 'Categories', 'Tags', 'Duplicates']) &&
-        escapeBack &&
-        menuOnly &&
+      'the sidebar lists every page, opens one with a click and marks it',
+      sidebarRows.join('|') === 'Home|Models|Collections|Categories|Tags|Duplicates|History|Queue|Printers|Filament|Statistics|Settings' &&
         /#\/collections$/.test(page.url()) &&
-        hint === 'Collections',
-      JSON.stringify({ sidebarRows, modelsMenu, escapeBack, menuOnly, url: page.url(), hint })
+        marked.join('|') === 'Collections',
+      JSON.stringify({ sidebarRows, url: page.url(), marked })
     );
-    // ☰ shrinks it to icons, kept after a reload; an icon then opens its page and its menu.
+    // ☰ shrinks it to icons, kept after a reload; an icon opens its page.
     await page.click('#jp-nav-toggle');
     await page.reload();
     await page.waitForFunction(() => window._electronBridgeReady === true, null, { timeout: 60000 }).catch(() => {});
@@ -3604,24 +3592,16 @@ async function browserChecks(base, wsUrl, session) {
       async () => Math.round((await page.locator('#jp-sidebar').boundingBox())?.width ?? 0),
       () => 0
     );
-    const railBefore = page.url();
-    await page.click(navRow('Printing'));
-    const railMenu = await page.waitForSelector(flyItem('Queue'), { timeout: 5000 }).then(
-      () => true,
-      () => false
-    );
-    // The icon opens only the menu: the page stays.
-    const railPage = page.url() === railBefore;
-    await page.click(flyItem('Statistics'));
+    await goTo(page, 'Statistics');
     const railPicked = await page.waitForSelector('.jp-page h1:text-is("Statistics")', { timeout: 10000 }).then(
       () => true,
       () => false
     );
     await page.click('#jp-nav-toggle');
     check(
-      '☰ shrinks the sidebar to icons and keeps it so; an icon opens only its fly-out menu',
-      railWidth === 80 && railMenu && railPage && railPicked && !(await page.isVisible('#jp-sidebar.is-rail')),
-      JSON.stringify({ railWidth, railMenu, railPage, railPicked })
+      '☰ shrinks the sidebar to icons and keeps it so; an icon opens its page',
+      railWidth === 80 && railPicked && !(await page.isVisible('#jp-sidebar.is-rail')),
+      JSON.stringify({ railWidth, railPicked })
     );
     // Help moved into Settings: its old address opens the Help tab.
     await page.evaluate(() => {
@@ -3701,6 +3681,16 @@ async function browserChecks(base, wsUrl, session) {
         !(await page.isVisible('#setting-makerworld')) &&
         (await page.evaluate(() => !document.querySelector('#performance-settings-dialog:modal')))
     );
+    await page.fill('#jp-settings-search', 'discord');
+    const foundSettings = await page.$$eval('#jp-settings-found .jp-settings-row__label', (list) => list.map((el) => el.textContent.trim()));
+    await page.click('#jp-settings-found .jp-settings-row:has-text("webhooks")');
+    check(
+      'Find a setting lists what matches, and opens it',
+      foundSettings.length === 2 && (await formOpen('#setting-alerts #alerts-settings-dialog[open]')) && (await page.inputValue('#jp-settings-search')) === '',
+      JSON.stringify(foundSettings)
+    );
+    await showSetting('mcp');
+    await formOpen('#setting-mcp #mcp-server-settings-dialog[open]');
     // In the page, a form's Close and Cancel only reopened it: they are hidden (EmbeddedDialog.tsx).
     const dismissShown = await page.evaluate(() =>
       [...document.querySelectorAll('.jp-settings-embed dialog.is-embedded[open] .dialog-buttons > button')]
@@ -3710,7 +3700,7 @@ async function browserChecks(base, wsUrl, session) {
     check('Settings forms in the page have no Close or Cancel', dismissShown.length === 0, JSON.stringify(dismissShown));
     await page.click('.jp-settings-subtabs [role=tab]:has-text("MakerWorld")');
     check(
-      'Settings → MakerWorld shows the sign-in and the translation choice',
+      'Settings → Integrations → MakerWorld shows the sign-in and the translation choice',
       (await page.waitForSelector('#setting-makerworld #makerworld-settings-dialog[open] #makerworld-account-status', { timeout: 10000 }).then(
         () => true,
         () => false
@@ -3828,7 +3818,7 @@ async function browserChecks(base, wsUrl, session) {
     // Print Queue (React, src/web/pages/QueuePage.tsx): a queued model moves through the page with its status.
     const queuedModel = ((await invoke(base, session, 'get-all-models')).result || []).find((m) => !m.filePath.includes('::'))?.filePath;
     await invoke(base, session, 'set-print-status', [{ filePath: queuedModel, printStatus: 'queued' }]);
-    await navMenu(page, 'Printing', 'Queue');
+    await goTo(page, 'Queue');
     const queuedRow = `ol[aria-label="Up next"] .jp-queue__row:has(.jp-queue__title:text-is("${path.basename(queuedModel).replace(/\.[^.]+$/, '')}"))`;
     check(
       'Queue opens the Print Queue with the queued model up next',
@@ -3925,7 +3915,7 @@ async function browserChecks(base, wsUrl, session) {
         window.location.hash = '#/queue';
       });
     }
-    await page.click('.jp-queue__header button:has-text("Show in Models")');
+    await page.click('#jp-queue-show-models');
     check(
       "Show in Models opens the library's Queue tab",
       (await page
@@ -3933,13 +3923,18 @@ async function browserChecks(base, wsUrl, session) {
         .then(
           () => true,
           () => false
-        )) && (await page.isVisible('.jp-library-header .jp-tab[aria-selected="true"]:has-text("Queue")'))
+        )) &&
+        (await page.waitForSelector('.jp-library-header .jp-tab[aria-selected="true"]:has-text("Queue")', { timeout: 5000 }).then(
+          () => true,
+          () => false
+        ))
     );
     await page.evaluate(() => window.clearAllLibraryFilters());
     await goTo(page, 'Settings');
+    await page.click('#settings-tab-library');
     await page.waitForSelector('.jp-page .jp-storage', { timeout: 10000 }).catch(() => {});
     const storageText = await page.textContent('.jp-page .jp-storage').catch(() => '');
-    check('the Settings page shows Library Storage', /Library Storage/.test(storageText) && /( of |in \d+ models)/.test(storageText), storageText);
+    check('Settings → Library shows Library Storage', /Library Storage/.test(storageText) && /( of |in \d+ models)/.test(storageText), storageText);
 
     // Keyboard (spec §37): the skip link, a card as one Tab stop, Enter selects, focus follows the arrows.
     await page.evaluate(() => {
@@ -4016,7 +4011,7 @@ async function browserChecks(base, wsUrl, session) {
         )
     );
     await page.keyboard.press('Escape');
-    await navMenu(page, 'Models', 'Tags');
+    await goTo(page, 'Tags');
     await page.waitForSelector('.jp-page h1:text-is("Tags")', { timeout: 10000 }).catch(() => {});
     const inertState = await page.evaluate(() => {
       const card = document.querySelector('.file-grid .file-item');
@@ -4083,7 +4078,7 @@ async function browserChecks(base, wsUrl, session) {
     check(
       'the new spool shows with its grams, ringed as nearly empty',
       (await page.isVisible('.jp-spool-card.is-empty:has-text("18 g")')) &&
-        (await page.textContent('.jp-filament__headline').catch(() => '')).includes('1 running low')
+        (await page.textContent('.jp-filament .jp-page__count').catch(() => '')).includes('1 running low')
     );
     const firstId = ((await invoke(base, session, 'get-spools', [{}])).result || [])[0]?.id;
     check("a spool card shows the spool's number", await page.isVisible(`.jp-spool-card .jp-spool-card__number:text-is("#${firstId}")`), String(firstId));
@@ -4482,7 +4477,7 @@ async function browserChecks(base, wsUrl, session) {
       check('the Phase 9 import checks ran to the end', false, error.message.split('\n')[0]);
     }
 
-    // Phase 10: Settings → Printers → Filament settings (the currency), and filament on Statistics.
+    // Phase 10: Settings → Filament & Printers → Filament settings (the currency), and filament on Statistics.
     try {
       await page.evaluate(() => window.openFilamentSettings());
       await page.waitForSelector('#filament-settings-dialog[open]', { timeout: 10000 });
@@ -4530,8 +4525,8 @@ async function browserChecks(base, wsUrl, session) {
       await page.evaluate(() => {
         window.location.hash = '#/filament';
       });
-      await page.waitForSelector('#jp-filament-profiles', { timeout: 15000 });
-      await page.click('#jp-filament-profiles');
+      await page.waitForSelector('#jp-filament-tools', { timeout: 15000 });
+      await filamentTool(page, '#jp-filament-profiles');
       await page.waitForSelector('#jp-filaments-dialog', { timeout: 10000 });
       await page.click('#jp-filament-new');
       await page.waitForSelector('#jp-profile-form-form', { timeout: 10000 });
@@ -4718,8 +4713,8 @@ async function browserChecks(base, wsUrl, session) {
       await page.evaluate(() => {
         window.location.hash = '#/filament';
       });
-      await page.waitForSelector('#jp-filament-labels', { timeout: 15000 });
-      await page.click('#jp-filament-labels');
+      await page.waitForSelector('#jp-filament-tools', { timeout: 15000 });
+      await filamentTool(page, '#jp-filament-labels');
       await page.waitForSelector('#jp-labels-public', { timeout: 10000 });
       // The preview shows the first four: label only this spool.
       await page.click('#jp-labels-dialog .jp-labels__pick button:has-text("None")');
@@ -4802,7 +4797,7 @@ async function browserChecks(base, wsUrl, session) {
       await page.click('.jp-filament__chips .jp-chip:has-text("All")').catch(() => {});
       await page.click('#jp-labels-dialog button:has-text("Close")').catch(() => {});
       // Places: a place's name shows the spools in it.
-      await page.click('#jp-filament-places');
+      await filamentTool(page, '#jp-filament-places');
       await page.click('#jp-places-dialog .jp-places__show:has-text("E2E Label Shelf")');
       const shown = await page
         .waitForFunction(
@@ -4843,12 +4838,15 @@ async function browserChecks(base, wsUrl, session) {
         window.location.hash = '#/filament';
       });
       await page.waitForSelector('#jp-add-filter-chip', { timeout: 15000 });
+      await page.click('#jp-filament-tools');
+      const labelsName = await page.textContent('#jp-filament-labels .jp-menu__label').catch(() => '');
+      await page.keyboard.press('Escape');
       check(
         'a material no other spool has gets its own chip, and the labels button is QR Labels',
         (await page.waitForSelector('.jp-filament__chips .jp-chip:text-is("E2EMAT")', { timeout: 10000 }).then(
           () => true,
           () => false
-        )) && (await page.textContent('#jp-filament-labels'))?.trim() === 'QR Labels'
+        )) && labelsName === 'QR Labels'
       );
       await page.click('#jp-add-filter-chip');
       await page.waitForSelector('#jp-filter-chip-dialog[open]', { timeout: 10000 });
@@ -4929,7 +4927,7 @@ async function browserChecks(base, wsUrl, session) {
         firstBrand
       );
       await page.click('.jp-filament__chips .jp-chip:has-text("All")').catch(() => {});
-      await page.click('#jp-filament-widgets');
+      await filamentTool(page, '#jp-filament-widgets');
       await page.waitForSelector('#jp-filament-widgets-dialog[open]', { timeout: 10000 });
       await page.uncheck('#jp-filament-widgets-dialog input[data-widget="add"]');
       await page.click('#jp-filament-widgets-dialog button[aria-label="Move Spool of the day up"]');
@@ -5178,8 +5176,8 @@ async function browserChecks(base, wsUrl, session) {
       await page.evaluate(() => {
         window.location.hash = '#/filament';
       });
-      await page.waitForSelector('#jp-export-spools-open', { timeout: 15000 });
-      await page.click('#jp-export-spools-open');
+      await page.waitForSelector('#jp-filament-tools', { timeout: 15000 });
+      await filamentTool(page, '#jp-export-spools-open');
       await page.waitForSelector('#jp-export-spools-run', { timeout: 10000 });
       const [exported] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('#jp-export-spools-run')]);
       const exportedText = fs.readFileSync(await exported.path(), 'utf8');
@@ -5971,13 +5969,13 @@ async function browserChecks(base, wsUrl, session) {
           () => true,
           () => false
         )) &&
-        (await phone.waitForSelector(`${navRow('Printing')}:visible`, { timeout: 5000 }).then(
+        (await phone.waitForSelector(`${navRow('Printers')}:visible`, { timeout: 5000 }).then(
           () => true,
           () => false
         )),
       JSON.stringify(await phone.evaluate(() => ({ body: document.body.className, dialogs: [...document.querySelectorAll('dialog[open]')].map((d) => d.id) })))
     );
-    await navMenu(phone, 'Models', 'Tags', { tap: true });
+    await goTo(phone, 'Tags', { tap: true });
     check(
       'a page from the drawer opens and closes the drawer',
       (await phone.waitForSelector('.jp-page h1:text-is("Tags")', { timeout: 10000 }).then(
@@ -6040,6 +6038,139 @@ async function browserChecks(base, wsUrl, session) {
           )
       );
     }
+    // The iPhone Duo (WebKit's sizes for Safari 27.1): its front screen upright and on its side, its inner screen both
+    // ways, and beside another app. No sideways scrolling, a model in view on Models, and three cards a row unfolded.
+    const duo = {};
+    for (const [pose, width, height, cards] of [
+      ['front', 382, 580, 2],
+      ['front on its side', 594, 368, 3],
+      ['inner', 669, 867, 3],
+      ['inner on its side', 951, 585, 3],
+      ['beside another app', 385, 571, 2]
+    ]) {
+      await phone.setViewportSize({ width, height });
+      const wide = [];
+      for (const hash of ['home', 'filament', 'queue', 'settings', 'models']) {
+        await phone.evaluate((h) => {
+          window.location.hash = `#/${h}`;
+        }, hash);
+        await phone.waitForTimeout(400);
+        if (await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) wide.push(hash);
+      }
+      await phone.evaluate(() => window.scrollTo(0, 0));
+      const found = await phone
+        .waitForFunction(
+          (want) => {
+            const tops = [...document.querySelectorAll('.file-grid .jp-model-card[data-filepath]')].map((el) => el.getBoundingClientRect());
+            const first = tops.length ? Math.min(...tops.map((r) => r.top)) : Infinity;
+            const row = tops.filter((r) => Math.abs(r.top - first) < 4).length;
+            return first < window.innerHeight - 20 && row === want ? { first: Math.round(first), row } : null;
+          },
+          cards,
+          { timeout: 10000 }
+        )
+        .then(
+          (h) => h.jsonValue(),
+          () => null
+        );
+      if (!found || wide.length) duo[pose] = { found, wide };
+    }
+    check('the iPhone Duo screens show models without scrolling, and nothing is too wide', Object.keys(duo).length === 0, JSON.stringify(duo));
+    // Added to the home screen, the Duo's clock is an 84 px column on the right: nothing goes under it, the title's count
+    // is clear of the buttons, a card's badges are whole or left out, and a page hides the library under it.
+    const cdp = await phone.context().newCDPSession(phone);
+    const room = (right, bottom) => cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, right, bottom, left: 0 } });
+    const installed = {};
+    for (const [pose, width, height, cards] of [
+      ['front', 466, 678, 2],
+      ['inner', 669, 951, 3],
+      ['inner on its side', 951, 669, 3]
+    ]) {
+      await phone.setViewportSize({ width, height });
+      await room(84, 34);
+      await phone.evaluate(() => {
+        window.location.hash = '#/models';
+        window.scrollTo(0, 0);
+      });
+      await phone.waitForSelector('.file-grid .jp-model-card[data-filepath] .jp-model-card__badges', { timeout: 10000 });
+      await phone.waitForTimeout(400);
+      const problems = await phone.evaluate(() => {
+        const box = (el) => el.getBoundingClientRect();
+        const out = [];
+        const count = box(document.getElementById('jp-library-count'));
+        const buttons = [...document.querySelectorAll('.jp-library-header__actions .jp-btn')].map(box).filter((r) => r.width);
+        if (buttons.some((r) => r.left < count.right && r.top < count.bottom && r.bottom > count.top)) out.push('count under the buttons');
+        for (const row of document.querySelectorAll('.file-grid .jp-model-card__badges')) {
+          const edge = box(row);
+          if ([...row.children].map(box).some((r) => r.top < edge.bottom - 1 && r.right > edge.right + 1)) out.push('badge cut off');
+        }
+        return out;
+      });
+      const row = await phone.evaluate(() => {
+        const tops = [...document.querySelectorAll('.file-grid .jp-model-card[data-filepath]')].map((el) => el.getBoundingClientRect().top);
+        return tops.filter((top) => Math.abs(top - Math.min(...tops)) < 4).length;
+      });
+      if (row !== cards) problems.push(`${row} cards a row`);
+      await phone.evaluate(() => window.openLinkImport());
+      await phone.waitForSelector('dialog.jp-modal[open]', { timeout: 10000 });
+      const right = await phone.evaluate(() => document.querySelector('dialog.jp-modal[open]').getBoundingClientRect().right);
+      if (right > width - 84) problems.push(`window under the clock (${right})`);
+      await phone.click('dialog.jp-modal[open] .jp-overlay__header button');
+      await phone.evaluate(() => {
+        window.location.hash = '#/home';
+      });
+      await phone.waitForSelector('.jp-home-widgets .jp-widget', { timeout: 10000 });
+      problems.push(
+        ...(await phone.evaluate(() => {
+          const out = [];
+          if (getComputedStyle(document.querySelector('.file-grid')).visibility !== 'hidden') out.push('library drawn under the page');
+          const narrow = [...document.querySelectorAll('.jp-home-widgets > .jp-widget')].map((el) => el.offsetWidth).filter((w) => w && w < 300);
+          if (narrow.length) out.push(`widgets too narrow (${narrow})`);
+          return out;
+        }))
+      );
+      if (problems.length) installed[pose] = [...new Set(problems)];
+    }
+    await room(0, 0);
+    await cdp.detach();
+    check(
+      'on the iPhone Duo as an app, everything is clear of the clock and nothing is cut off',
+      Object.keys(installed).length === 0,
+      JSON.stringify(installed)
+    );
+    await phone.evaluate(() => {
+      window.location.hash = '#/models';
+    });
+    await phone.waitForTimeout(400);
+    // Select on a phone: the panel stays away while choosing; the bar counts, opens it and ends it.
+    await phone.setViewportSize({ width: 382, height: 580 });
+    await phone.tap('#jp-edit-button');
+    const cardNames = phone.locator('.file-grid .jp-model-card[data-filepath] .file-name');
+    await cardNames.nth(0).tap();
+    await cardNames.nth(1).tap();
+    const phoneChosen = await phone
+      .waitForFunction(() => /^2 chosen$/.test(document.querySelector('.jp-selection-bar__count')?.textContent?.trim() || ''), null, { timeout: 5000 })
+      .then(
+        () => true,
+        () => false
+      );
+    const panelAway = !(await phone.isVisible('#multi-edit-panel'));
+    await phone.tap('#jp-selection-edit');
+    const panelOpen = await phone.waitForSelector('#multi-edit-panel .selected-count:has-text("2 models selected")', { timeout: 5000 }).then(
+      () => true,
+      () => false
+    );
+    await phone.tap('#jp-details-close');
+    const barBack = await phone.waitForSelector('#jp-selection-bar', { timeout: 5000 }).then(
+      () => true,
+      () => false
+    );
+    await phone.tap('#jp-selection-done');
+    check(
+      'on a phone Select chooses several models, and Edit opens the panel for them',
+      phoneChosen && panelAway && panelOpen && barBack && !(await phone.isVisible('#jp-selection-bar')),
+      JSON.stringify({ phoneChosen, panelAway, panelOpen, barBack })
+    );
     await phone.close();
 
     // Tablet: the sidebar is an icon rail; laptop: the details are a drawer.
@@ -6645,7 +6776,7 @@ async function browserChecks(base, wsUrl, session) {
     await page.selectOption('#tls-mode', 'selfsigned');
     check('Self-signed mode shows the hostname', (await page.isVisible('#tls-selfsigned-host')) && !(await page.isVisible('#tls-cert-path')));
     await page.fill('#tls-listen-port', '5443');
-    check('redirect label follows the listen port', /:5443$/.test((await page.textContent('#tls-redirect-http-label')).trim()));
+    check('redirect label follows the listen port', /port 5443\)$/.test((await page.textContent('#tls-redirect-http-label')).trim()));
     await page.click('#cancel-https-settings');
     check('HTTPS settings closes', !(await page.isVisible('#https-settings-dialog')));
 
@@ -7042,7 +7173,10 @@ async function browserChecks(base, wsUrl, session) {
     );
     await page.check('#stl-home-path-metadata-enabled');
     await page.selectOption('#stl-home-path-direction', 'fromRoot');
-    check('From Root explains its levels', /From Root: level 0/.test(await page.textContent('#stl-home-dialog .stl-home-path-direction-desc')));
+    check(
+      'From Root explains its levels',
+      /^Level 0 is the library folder/.test((await page.textContent('#stl-home-dialog .stl-home-path-direction-desc')).trim())
+    );
     await page.click('#save-stl-home-button');
     await page.waitForSelector('#stl-home-dialog', { state: 'hidden', timeout: 10000 }).catch(() => {});
     const stlHomeAfter = {};
@@ -7089,7 +7223,7 @@ async function browserChecks(base, wsUrl, session) {
     await invoke(base, session, 'save-model', [{ filePath: dedupCopy, fileName: 'cube copy.stl' }]);
     await invoke(base, session, 'calculate-file-hash', [dedupOriginal]);
     await invoke(base, session, 'calculate-file-hash', [dedupCopy]);
-    await navMenu(page, 'Models', 'Duplicates');
+    await goTo(page, 'Duplicates');
     const copyRow = `#dedup-page input[data-filepath="${dedupCopy}"]`;
     const originalRow = `#dedup-page input[data-filepath="${dedupOriginal}"]`;
     const dedupGroup = await page.waitForSelector(copyRow, { timeout: 30000 }).catch(() => null);
@@ -8449,8 +8583,8 @@ async function accountChecks(base, wsUrl, admin) {
     );
     check(
       'editors do not see admin pages',
-      JSON.stringify(await toolLabels(editorPage)) === JSON.stringify(['Organize', 'Scan Library']) &&
-        (await navMenuLabels(editorPage, 'Models')).includes('Tags')
+      JSON.stringify(await toolLabels(editorPage)) === JSON.stringify(['Organize', 'Scan Library', 'Print Roulette', 'View Entire Library']) &&
+        (await navLabels(editorPage)).includes('Tags')
     );
     // Every upload goes to the Upload folder (8.4); none chosen (9.2): Uploads inside the first STL Home folder.
     await editorPage.evaluate(() => {
@@ -8768,10 +8902,10 @@ async function accountChecks(base, wsUrl, admin) {
     );
     check('viewers still open models in a slicer from the details', await viewerPage.isVisible('#jp-details-open-slicer'));
     check(
-      'viewers get no Tools menu, and no Tags in the Models menu',
-      !(await viewerPage.isVisible('#jp-tools-button')) &&
-        (await navMenuLabels(viewerPage, 'Printing')).includes('Statistics') &&
-        !(await navMenuLabels(viewerPage, 'Models')).includes('Tags')
+      'viewers get only the Tools that look, and no Tags in the sidebar',
+      JSON.stringify(await toolLabels(viewerPage)) === JSON.stringify(['Print Roulette', 'View Entire Library']) &&
+        (await navLabels(viewerPage)).includes('Statistics') &&
+        !(await navLabels(viewerPage)).includes('Tags')
     );
     await viewerPage.evaluate(() => {
       // Tags is an editor's page (Organize, the admin page this opened before 8.1, is no page now).
@@ -8810,14 +8944,14 @@ async function accountChecks(base, wsUrl, admin) {
 
     const adminPage = await open('admin', PASSWORD);
     await adminPage.evaluate(() => {
-      window.location.hash = '#/settings/authentication';
+      window.location.hash = '#/settings/users';
     });
     await adminPage.waitForSelector('#users-list .users-row', { timeout: 15000 });
     await adminPage.fill('#users-new-name', 'guest-viewer');
     await adminPage.fill('#users-new-password', 'guest-password');
     await adminPage.click('#users-add');
     check(
-      'Settings → Users adds a user',
+      'Settings → Users & Access → Users adds a user',
       await adminPage.waitForSelector('.users-row[data-username="guest-viewer"]', { timeout: 10000 }).then(
         () => true,
         () => false
@@ -8825,7 +8959,7 @@ async function accountChecks(base, wsUrl, admin) {
     );
     await adminPage.selectOption('.users-row[data-username="guest-viewer"] select', 'editor');
     check(
-      'Settings → Users changes a role',
+      'Settings → Users & Access → Users changes a role',
       await waitFor(
         async () => (((await invoke(base, admin, 'list-users')).result || {}).users || []).some((u) => u.username === 'guest-viewer' && u.role === 'editor'),
         10000,

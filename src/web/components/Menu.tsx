@@ -5,6 +5,10 @@ import { cx } from './Button';
 export interface MenuItem {
   id: string;
   label: string;
+  /** The item's element id (tests find it by it). */
+  elementId?: string;
+  /** One line on what it does, under the label. */
+  description?: string;
   icon?: LucideIcon;
   onSelect: () => void;
   danger?: boolean;
@@ -49,6 +53,9 @@ interface MenuProps {
  * A dropdown menu (the More button, Open in Slicer's dropdown, the account menu). Keyboard:
  * arrows, Home/End, Enter, Escape returns focus to the button. Clicking outside closes it.
  */
+/** What the phone's own controls take on the right (styles/tokens.css). */
+const safeRight = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--jp-safe-right')) || 0;
+
 export function Menu({ items, trigger, align = 'end', label }: MenuProps) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -61,7 +68,7 @@ export function Menu({ items, trigger, align = 'end', label }: MenuProps) {
   // Flip to the side with room before the menu is painted.
   useLayoutEffect(() => {
     if (!open || !button.current || !list.current) return;
-    setSide(menuSide(align, button.current.getBoundingClientRect(), list.current.offsetWidth, window.innerWidth));
+    setSide(menuSide(align, button.current.getBoundingClientRect(), list.current.offsetWidth, window.innerWidth - safeRight()));
   }, [open, align]);
 
   useEffect(() => {
@@ -115,19 +122,27 @@ export function Menu({ items, trigger, align = 'end', label }: MenuProps) {
                 key={item.id}
                 type="button"
                 role="menuitem"
+                id={item.elementId}
                 disabled={item.disabled}
                 tabIndex={index === active ? 0 : -1}
                 ref={(el) => {
                   itemRefs.current[index] = el;
                 }}
-                className={cx('jp-menu__item', item.danger && 'is-danger')}
+                className={cx('jp-menu__item', item.description && 'has-description', item.danger && 'is-danger')}
                 onClick={() => {
                   close();
                   item.onSelect();
                 }}
               >
                 {Icon && <Icon size={16} aria-hidden="true" />}
-                <span>{item.label}</span>
+                {item.description ? (
+                  <span className="jp-menu__text">
+                    <span className="jp-menu__label">{item.label}</span>
+                    <span className="jp-menu__description">{item.description}</span>
+                  </span>
+                ) : (
+                  <span className="jp-menu__label">{item.label}</span>
+                )}
               </button>
             );
           })}

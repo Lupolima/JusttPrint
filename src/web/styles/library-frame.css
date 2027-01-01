@@ -11,6 +11,12 @@ html:has(body.jp-shell-on) {
 /* The library scrolls with the page (grid/LibraryGrid.tsx); a page over it scrolls in its own box, so the window keeps the library's place and shows no second scrollbar. */
 html:has(body.jp-shell-on.jp-overlay-page) {
   overflow: hidden;
+  /* An iPhone still bounces a window that cannot scroll, and the whole page with it. */
+  overscroll-behavior: none;
+}
+/* Not drawn under the page: it showed through where a phone moves the page. It keeps its height, so its place stays. */
+body.jp-shell-on.jp-overlay-page :is(.grid-view-selector, .file-grid, .folder-rail) {
+  visibility: hidden;
 }
 
 /* clip, not hidden: hidden would make the body a scroll box of its own, and the library header's
@@ -23,7 +29,7 @@ body.server-mode.jp-shell-on {
 body.jp-shell-on {
   --jp-legacy-left: var(--jp-sidebar-width);
   --jp-legacy-top: var(--jp-topbar-height);
-  --jp-legacy-right: var(--jp-details-width);
+  --jp-legacy-right: calc(var(--jp-details-width) + var(--jp-safe-right));
   padding-top: var(--jp-legacy-top) !important;
   /* The top bar's room counts inside the window's height: no page scrollbar, no empty strip at the bottom. */
   box-sizing: border-box;
@@ -35,12 +41,16 @@ body.server-mode.jp-shell-on .sidebar {
   left: auto !important;
   right: 0;
   width: var(--jp-legacy-right);
+  padding-right: var(--jp-safe-right);
+  box-sizing: border-box;
   height: calc(100vh - var(--jp-legacy-top)) !important;
   padding-top: 0;
   border-right: 0;
   border-left: 1px solid var(--jp-border);
   background: var(--jp-bg-2);
   scrollbar-gutter: auto;
+  /* A panel scrolled into view stops below the × bar. */
+  scroll-padding-top: 48px;
 }
 body.jp-shell-on .sidebar::after {
   flex-basis: var(--jp-space-4);
@@ -110,7 +120,7 @@ body.jp-shell-on .file-grid {
 
 /* The details column shows only while a model (or Multi-edit, a bundle) is open in it; else the grid takes its room. */
 body.jp-shell-on:not(.jp-details-open) {
-  --jp-legacy-right: 0px;
+  --jp-legacy-right: var(--jp-safe-right);
 }
 body.jp-shell-on:not(.jp-details-open) .sidebar {
   display: none !important;
