@@ -89,8 +89,8 @@
   async function conferir() {
     pendente = false;
     const rota = location.hash.match(/^#\/collections\/([^/?]+)/);
-    const cabecalho = rota && document.querySelector('.jp-collections__header');
-    const titulo = document.getElementById('jp-collection-title');
+    const titulo = rota && document.getElementById('jp-collection-title');
+    const cabecalho = titulo && titulo.closest('header');
     if (!cabecalho || !titulo || !titulo.textContent.trim()) {
       if (botao && !botao.hidden) botao.hidden = true;
       return;
@@ -98,7 +98,8 @@
     if (!botao) botao = montar();
     // Logo antes das ferramentas (Compartilhar, Renomear...), ou no fim do cabeçalho sem elas.
     const ferramentas = cabecalho.querySelector('.jp-collections__tools');
-    if (botao.parentNode !== cabecalho || botao.nextElementSibling !== ferramentas) cabecalho.insertBefore(botao, ferramentas);
+    const lugar = ferramentas ? ferramentas.parentNode : cabecalho;
+    if (botao.parentNode !== lugar || botao.nextElementSibling !== ferramentas) lugar.insertBefore(botao, ferramentas);
     const id = Number(decodeURIComponent(rota[1]));
     const chave = id + '|' + titulo.textContent.trim();  // o título muda ao renomear: busca de novo
     if (chave === mostrado) return atualizar();

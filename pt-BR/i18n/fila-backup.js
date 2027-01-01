@@ -605,7 +605,7 @@
   const ICONE = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 13v8l-4-4"/><path d="m12 21 4-4"/><path d="M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284"/></svg>';
 
   function menu() {
-    const lista = document.querySelector('#jp-sidebar ul.jp-nav');
+    const lista = document.querySelector('#jp-sidebar ul.jp-nav__list');
     if (!lista) return;
     // O Início = o 1º item que não é o nosso (sem ele, a lista ainda não foi desenhada).
     const inicio = [...lista.children].find((li) => li.id !== ID_MENU);
@@ -615,7 +615,8 @@
     // rápida importa: o vigia chama menu() a cada mudança da página.
     if (item && item.previousElementSibling === inicio && item.dataset.idioma === (pt() ? 'pt' : 'en')) return;
     if (item) item.remove();
-    const texto = pt() ? 'Fila' : 'Backup queue';
+    // "Fila de backup": a Fila do autor (a de impressão) fica no mesmo menu.
+    const texto = pt() ? 'Fila de backup' : 'Backup queue';
     const botao = el('button', { type: 'button', class: 'jp-nav__row', title: texto });
     botao.innerHTML = ICONE;
     botao.append(el('span', { class: 'jp-nav__label' }, el('span', {}, texto)));
