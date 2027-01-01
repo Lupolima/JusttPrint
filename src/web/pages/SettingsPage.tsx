@@ -57,6 +57,13 @@ export function settingsView(groups: SettingsGroup[], section: string): { group:
   return { group: holder.id, form: named ? named.id : forms[0]?.id || null };
 }
 
+declare global {
+  interface Window {
+    /** The pt-BR layer, when it is there and on: the text as the page shows it. */
+    JusttPrintI18n?: { translate: (text: string) => string };
+  }
+}
+
 /** The settings that match what is typed, by name, what they do, their group, and other words for them. */
 export function findSettings(groups: SettingsGroup[], text: string): { group: SettingsGroup; item: SettingsItem }[] {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -64,7 +71,10 @@ export function findSettings(groups: SettingsGroup[], text: string): { group: Se
   return groups.flatMap((group) =>
     group.items
       .filter((item) => {
-        const about = `${item.label} ${item.description} ${item.keywords ?? ''} ${group.label}`.toLowerCase();
+        // With the page translated, also the words the person sees.
+        const shown = [item.label, item.description, group.label];
+        const translate = typeof window === 'undefined' ? undefined : window.JusttPrintI18n?.translate;
+        const about = [...shown, item.keywords ?? '', ...(translate ? shown.map(translate) : [])].join(' ').toLowerCase();
         return words.every((word) => about.includes(word));
       })
       .map((item) => ({ group, item }))

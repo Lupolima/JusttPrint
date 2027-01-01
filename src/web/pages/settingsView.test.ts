@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Settings, Sparkles } from 'lucide-react';
 import type { SettingsGroup } from '../shell/nav';
 import { findSettings, settingsView } from './SettingsPage';
@@ -66,5 +66,17 @@ describe('Find a setting', () => {
     expect(ids('printers')).toEqual(['alerts']);
     expect(ids('restore printers')).toEqual([]);
     expect(ids('  ')).toEqual([]);
+  });
+
+  it('finds a setting by the translated words too', () => {
+    const words: Record<string, string> = { Alerts: 'Alertas', 'Automatic backups.': 'Cópias automáticas.' };
+    vi.stubGlobal('window', { JusttPrintI18n: { translate: (text: string) => words[text] ?? text } });
+    try {
+      expect(findSettings(list, 'alertas').map((f) => f.item.id)).toEqual(['alerts']);
+      expect(findSettings(list, 'cópias').map((f) => f.item.id)).toEqual(['backup']);
+      expect(findSettings(list, 'restore').map((f) => f.item.id)).toEqual(['backup']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -26,7 +26,8 @@ const COVER = 'data:image/png;base64,COVER';
 const RENDER = 'data:image/png;base64,RENDER';
 
 database.db = new Database(process.env.JUSTTPRINT_DB_PATH);
-database.db.exec(`CREATE TABLE models (id INTEGER PRIMARY KEY, filePath TEXT UNIQUE, fileName TEXT, thumbnail TEXT);
+database.db.exec(`CREATE TABLE models (id INTEGER PRIMARY KEY, filePath TEXT UNIQUE, fileName TEXT, thumbnail TEXT,
+  has_thumb INTEGER GENERATED ALWAYS AS (thumbnail IS NOT NULL AND thumbnail <> '') VIRTUAL);
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);`);
 mf.reapplyAllCovers(); // makes the model_folders table
 
