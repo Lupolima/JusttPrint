@@ -12,13 +12,13 @@ const gridThumbnails = require('../grid-thumbnails');
 const jobWatch = require('../thumbnail-job-watch');
 const chromiumRecycle = require('../chromium-recycle');
 
-/** How many models had no thumbnail when the running job began. */
-let missingBefore = 0;
+/** The models without a thumbnail when the running job began. @type {{ filePath: string }[]} */
+let missingBefore = [];
 
 /** What chromium-recycle.js needs to start Chromium again when it holds too much memory. */
 const recycleWorker = {
   memoryMb: () => thumbnailWorker.memoryMb(),
-  drewSome: () => modelsWithoutThumbnails().length < missingBefore,
+  drewSome: () => drewSomeOf(missingBefore),
   stopJob: () => thumbnailWorker.send('cancel-server-thumbnail-job'),
   restart: () => thumbnailWorker.restart(),
   resume: () => jobWatch.refused('[Thumbnail worker]')
@@ -91,7 +91,7 @@ async function startServerThumbnailJobInternal(mode) {
     if (jobMode === 'all') {
       database.db.prepare('UPDATE models SET thumbnail = NULL').run();
     }
-    missingBefore = modelsWithoutThumbnails().length;
+    missingBefore = modelsWithoutThumbnails();
     thumbnailWorker.send('run-server-thumbnail-job', { mode: jobMode, jobId });
     broadcastThumbnailJobEvent('thumbnail-job-progress', {
       phase: jobMode === 'all' ? 'Starting regeneration on the JusttPrint backend...' : 'Starting generation on the JusttPrint backend...',
@@ -447,6 +447,12 @@ function modelsWithoutThumbnails() {
     `
     )
     .all();
+}
+
+/** True when a model of `before` (modelsWithoutThumbnails at an earlier time) has its thumbnail now. Models added since do not count. */
+function drewSomeOf(before) {
+  const now = new Set(modelsWithoutThumbnails().map((m) => m.filePath));
+  return before.some((m) => !now.has(m.filePath));
 }
 
 // Add or update this function to get models without thumbnails

@@ -117,8 +117,9 @@ async function main() {
   let ready = true;
   let restarts = 0;
   let memory = 400;
-  let missing = 9; // models without a thumbnail
-  require('../src/core/database').db = /** @type {any} */ ({ prepare: () => ({ all: () => Array(missing).fill({}), get: () => undefined, run: () => ({}) }) });
+  const models = (from, to) => Array.from({ length: to - from }, (_, i) => ({ filePath: `/m${from + i}.stl` }));
+  let missing = models(0, 9); // models without a thumbnail
+  require('../src/core/database').db = /** @type {any} */ ({ prepare: () => ({ all: () => missing, get: () => undefined, run: () => ({}) }) });
   require('../src/server/model-folders').onlyCoverSql = () => '';
   thumbnailWorker.ready = () => ready;
   thumbnailWorker.send = (channel, payload) => sent.push([channel, payload && payload.mode]);
@@ -144,7 +145,7 @@ async function main() {
     recycle.state.checkedAt = 0;
     await handler('report-server-thumbnail-progress')({}, { jobId, processed: 1, total: 9 });
     assert.deepStrictEqual(sent.length, 1, 'nothing drawn yet: the job goes on');
-    missing = 8;
+    missing = models(1, 30); // one drawn, and many added meanwhile
     recycle.state.checkedAt = 0;
     await handler('report-server-thumbnail-progress')({}, { jobId, processed: 2, total: 9 });
     assert.deepStrictEqual(sent[1], ['cancel-server-thumbnail-job', undefined], 'past the limit: the job stops after this model');
